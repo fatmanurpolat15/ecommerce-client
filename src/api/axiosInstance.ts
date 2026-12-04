@@ -109,10 +109,37 @@ api.interceptors.response.use(
   },
 );
 
+const API_ERROR_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
+  "BAD_REQUEST",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "SERVER_ERROR",
+  "NETWORK_ERROR",
+  "UNKNOWN_ERROR",
+]);
+
+export function isApiError(value: unknown): value is ApiError {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "code" in value &&
+    "message" in value &&
+    typeof (value as { code: unknown }).code === "string" &&
+    typeof (value as { message: unknown }).message === "string" &&
+    API_ERROR_CODES.has((value as { code: string }).code)
+  );
+}
+
 export function toApiError(
   error: unknown,
   fallback = "An unexpected error occurred.",
 ): ApiError {
+  if (isApiError(error)) {
+    return error;
+  }
+
   if (axios.isCancel(error)) {
     return { code: "UNKNOWN_ERROR", message: "" };
   }
