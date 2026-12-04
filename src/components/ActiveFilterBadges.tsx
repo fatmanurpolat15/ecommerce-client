@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Category } from "../types/api";
 import { translateCategoryName } from "../utils/categoryLabel";
-import { formatProductPrice } from "./ProductCard";
+import { formatProductPrice } from "../utils/currency";
 
 interface ActiveFilterBadgesProps {
   selectedCategories: Category[];

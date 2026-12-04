@@ -5,9 +5,9 @@ import axios from "axios";
 import { useTranslation } from "react-i18next";
 import api, { toApiError } from "../api/axiosInstance";
 import type { Category, Page, Product } from "../types/api";
+import { DEFAULT_CURRENCY } from "../utils/currency";
 import {
   PAGE_SIZE,
-  DEFAULT_CURRENCY,
   extractItems,
   parseCategoryIdsFromUrl,
   parsePriceRangeFromUrl,
@@ -66,10 +66,12 @@ export function useProducts() {
   );
 
   // URL'deki min/max değişimlerini form input'larına senkronize et
-  useEffect(() => {
+  const [prevSearchParams, setPrevSearchParams] = useState(searchParams);
+  if (prevSearchParams !== searchParams) {
+    setPrevSearchParams(searchParams);
     setMinPrice(searchParams.get("min") ?? "");
     setMaxPrice(searchParams.get("max") ?? "");
-  }, [searchParams]);
+  }
 
   // Ürün verilerini API'den çekme
   useEffect(() => {

@@ -12,12 +12,24 @@ export interface Page<T> {
 export interface Product {
   id: number;
   name: string;
-  description: string;
+  description: string | null;
   price: number;
   currency: string;
   imageUrl: string | null;
-  categoryId: number;
   categoryName: string;
+  active: boolean;
+}
+
+export interface StockResponse {
+  id: number | null;
+  productId: number;
+  availableQuantity: number;
+  reservedQuantity: number;
+}
+
+export interface AddToCartRequest {
+  productId: number;
+  quantity: number;
 }
 
 export interface Category {

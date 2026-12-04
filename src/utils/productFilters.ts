@@ -3,7 +3,6 @@ import type { Category, Page } from "../types/api";
 import { translateCategoryName } from "./categoryLabel";
 
 export const PAGE_SIZE = 12;
-export const DEFAULT_CURRENCY = "TRY";
 
 export function extractItems<T>(data: T[] | Page<T>): T[] {
   return Array.isArray(data) ? data : data.content;
