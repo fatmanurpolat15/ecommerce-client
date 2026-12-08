@@ -51,6 +51,7 @@ const SAMPLE_PRODUCT: Product = {
   imageUrl: "https://cdn.example.com/macbook-pro-14.jpg",
   categoryName: "Bilgisayar",
   active: true,
+  availableQuantity: 10,
 };
 
 const SAMPLE_STOCK: StockResponse = {
@@ -83,9 +84,11 @@ function createAuthValue(
       token: "customer-jwt",
       user: CUSTOMER_USER,
       loading: authLoading,
+      sessionError: null,
       login: vi.fn(),
       register: vi.fn(),
-      logout: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      retrySession: vi.fn(),
       isAdmin: false,
     };
   }
@@ -94,9 +97,11 @@ function createAuthValue(
       token: "admin-jwt",
       user: ADMIN_USER,
       loading: authLoading,
+      sessionError: null,
       login: vi.fn(),
       register: vi.fn(),
-      logout: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      retrySession: vi.fn(),
       isAdmin: true,
     };
   }
@@ -104,9 +109,11 @@ function createAuthValue(
     token: null,
     user: null,
     loading: authLoading,
+    sessionError: null,
     login: vi.fn(),
     register: vi.fn(),
-    logout: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
+    retrySession: vi.fn(),
     isAdmin: false,
   };
 }
@@ -199,7 +206,7 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       expect(await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" })).toBeInTheDocument();
     });
 
-    it("renders name (h1), localized category badge, description, formatted price, and stock count", async () => {
+    it("renders name (h1), localized category badge, description, formatted price, and generic In Stock badge when stock > 3", async () => {
       mockedGetProductById.mockResolvedValueOnce(SAMPLE_PRODUCT);
       mockedGetStockByProductId.mockResolvedValueOnce(SAMPLE_STOCK);
 
@@ -211,7 +218,35 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       expect(
         screen.getByText(formatProductPrice(SAMPLE_PRODUCT.price, SAMPLE_PRODUCT.currency, "tr")),
       ).toBeInTheDocument();
-      expect(screen.getByText("Stokta (10 adet)")).toBeInTheDocument();
+      expect(screen.getByText("Stokta")).toBeInTheDocument();
+      expect(screen.queryByText(/Stokta \(10 adet\)/i)).not.toBeInTheDocument();
+    });
+
+    it("hides exact stock count when availableQuantity is 4–5 and shows 'Son X adet' / 'Only X left' only when 1–3 remain", async () => {
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, availableQuantity: 5 });
+      mockedGetStockByProductId.mockResolvedValueOnce({ ...SAMPLE_STOCK, availableQuantity: 5 });
+
+      const { unmount } = renderProductDetail();
+      await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
+      expect(screen.getByText("Stokta")).toBeInTheDocument();
+      expect(screen.queryByText(/Son 5 adet/i)).not.toBeInTheDocument();
+      unmount();
+
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, availableQuantity: 3 });
+      mockedGetStockByProductId.mockResolvedValueOnce({ ...SAMPLE_STOCK, availableQuantity: 3 });
+
+      const { unmount: unmountLowTr } = renderProductDetail();
+      await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
+      expect(screen.getByText("Son 3 adet")).toBeInTheDocument();
+      unmountLowTr();
+
+      await i18n.changeLanguage("en");
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, availableQuantity: 2 });
+      mockedGetStockByProductId.mockResolvedValueOnce({ ...SAMPLE_STOCK, availableQuantity: 2 });
+
+      renderProductDetail();
+      await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
+      expect(screen.getByText("Only 2 left")).toBeInTheDocument();
     });
 
     it("renders localized fallback description when description is null or whitespace", async () => {
@@ -279,8 +314,8 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
   });
 
   describe("EARS-09: Out of stock and inactive product handling", () => {
-    it("shows Tükendi and disables quantity and add-to-cart controls when availableQuantity is 0", async () => {
-      mockedGetProductById.mockResolvedValueOnce(SAMPLE_PRODUCT);
+    it("shows Tükendi (not Satışta Değil) and disables controls in Turkish when active === true and availableQuantity === 0", async () => {
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, active: true, availableQuantity: 0 });
       mockedGetStockByProductId.mockResolvedValueOnce({
         id: null,
         productId: 1,
@@ -292,12 +327,45 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
 
       await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
       expect(screen.getAllByText("Tükendi").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText("Satışta Değil")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Adedi azalt" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Adedi artır" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Tükendi" })).toBeDisabled();
     });
 
-    it("shows Out of Stock in English and disables controls when product.active is false", async () => {
+    it("shows Out of Stock (not Unavailable) in English when active === true and availableQuantity === 0", async () => {
+      await i18n.changeLanguage("en");
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, active: true, availableQuantity: 0 });
+      mockedGetStockByProductId.mockResolvedValueOnce({
+        id: null,
+        productId: 1,
+        availableQuantity: 0,
+        reservedQuantity: 0,
+      });
+
+      renderProductDetail({ role: "CUSTOMER" });
+
+      await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
+      expect(screen.getAllByText("Out of Stock").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Out of Stock" })).toBeDisabled();
+    });
+
+    it("shows Satışta Değil (not Tükendi) in Turkish and disables controls when product.active is false", async () => {
+      mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, active: false });
+      mockedGetStockByProductId.mockResolvedValueOnce(SAMPLE_STOCK);
+
+      renderProductDetail({ role: "CUSTOMER" });
+
+      await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
+      expect(screen.getAllByText("Satışta Değil").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText("Tükendi")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Adedi azalt" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Adedi artır" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Satışta Değil" })).toBeDisabled();
+    });
+
+    it("shows Unavailable (not Out of Stock) in English and disables controls when product.active is false", async () => {
       await i18n.changeLanguage("en");
       mockedGetProductById.mockResolvedValueOnce({ ...SAMPLE_PRODUCT, active: false });
       mockedGetStockByProductId.mockResolvedValueOnce(SAMPLE_STOCK);
@@ -305,10 +373,11 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       renderProductDetail({ role: "CUSTOMER" });
 
       await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
-      expect(screen.getAllByText("Out of Stock").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText("Out of Stock")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Decrease quantity" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Increase quantity" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Out of Stock" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Unavailable" })).toBeDisabled();
     });
   });
 
@@ -689,6 +758,45 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
         const trPlaceholders = (trDetail[key].match(placeholderRegex) ?? []).sort();
         const enPlaceholders = (enDetail[key].match(placeholderRegex) ?? []).sort();
         expect(trPlaceholders).toEqual(enPlaceholders);
+      }
+    });
+
+    it("maintains full recursive tr/en key and placeholder parity across Phase 1 and Phase 2 bundles", () => {
+      function flattenEntries(
+        node: Record<string, unknown>,
+        prefix = "",
+      ): Record<string, string> {
+        const result: Record<string, string> = {};
+        for (const [key, value] of Object.entries(node)) {
+          const fullKey = prefix ? `${prefix}.${key}` : key;
+          if (typeof value === "string") {
+            result[fullKey] = value;
+          } else if (value && typeof value === "object") {
+            Object.assign(result, flattenEntries(value as Record<string, unknown>, fullKey));
+          }
+        }
+        return result;
+      }
+
+      const trFlat = flattenEntries(
+        i18n.getResourceBundle("tr", "translation") as Record<string, unknown>,
+      );
+      const enFlat = flattenEntries(
+        i18n.getResourceBundle("en", "translation") as Record<string, unknown>,
+      );
+
+      const trKeys = Object.keys(trFlat).sort();
+      const enKeys = Object.keys(enFlat).sort();
+
+      expect(trKeys).toEqual(enKeys);
+
+      const placeholderRegex = /\{\{[^}]+\}\}/g;
+      for (const key of trKeys) {
+        expect(trFlat[key].trim().length, `tr.${key}`).toBeGreaterThan(0);
+        expect(enFlat[key].trim().length, `en.${key}`).toBeGreaterThan(0);
+        const trPlaceholders = (trFlat[key].match(placeholderRegex) ?? []).sort();
+        const enPlaceholders = (enFlat[key].match(placeholderRegex) ?? []).sort();
+        expect(trPlaceholders, key).toEqual(enPlaceholders);
       }
     });
   });

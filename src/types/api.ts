@@ -18,6 +18,7 @@ export interface Product {
   imageUrl: string | null;
   categoryName: string;
   active: boolean;
+  availableQuantity: number;
 }
 
 export interface StockResponse {
@@ -35,7 +36,21 @@ export interface AddToCartRequest {
 export interface Category {
   id: number;
   name: string;
-  description: string;
+  description: string | null;
+}
+
+export interface PriceRange {
+  min: number | null;
+  max: number | null;
+}
+
+export interface ProductQueryParams {
+  q?: string;
+  categoryIds?: number[];
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  page: number;
+  size: number;
 }
 
 export type UserRole = "CUSTOMER" | "ADMIN";
@@ -45,4 +60,27 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
+}
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  name: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  id: number;
+  token: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface RefreshResponse {
+  token: string;
 }

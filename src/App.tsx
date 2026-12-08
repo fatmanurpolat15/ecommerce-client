@@ -49,7 +49,7 @@ function App() {
           <Route
             path="/cart"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute allowedRoles={["CUSTOMER"]}>
                 <AccountPlaceholder titleKey="cart" />
               </ProtectedRoute>
             }
@@ -57,7 +57,7 @@ function App() {
           <Route
             path="/orders"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute allowedRoles={["CUSTOMER"]}>
                 <AccountPlaceholder titleKey="orders" />
               </ProtectedRoute>
             }
@@ -73,7 +73,7 @@ function App() {
           <Route
             path="/addresses"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute allowedRoles={["CUSTOMER"]}>
                 <AccountPlaceholder titleKey="addresses" />
               </ProtectedRoute>
             }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,9 @@ import {
   checkPasswordRules,
   fullName,
   hasErrors,
+  normalizeEmail,
   validateRegister,
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from "../utils/validators";
 import type { RegisterFieldErrors } from "../utils/validators";
@@ -17,7 +19,7 @@ import AuthLayout from "../components/AuthLayout";
 import TextField from "../components/TextField";
 
 function Register() {
-  const { register, token } = useAuth();
+  const { register, token, user } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -28,10 +30,11 @@ function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   const passwordRules = checkPasswordRules(password);
 
-  if (token) {
+  if (token && user) {
     return <Navigate to="/products" replace />;
   }
 
@@ -48,6 +51,9 @@ function Register() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || submittingRef.current) {
+      return;
+    }
 
     const errors = validateRegister(firstName, lastName, email, password, t);
     setFieldErrors(errors);
@@ -56,19 +62,27 @@ function Register() {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
-      await register(email.trim(), password, fullName(firstName, lastName));
+      await register(normalizeEmail(email), password, fullName(firstName, lastName));
       navigate("/login", { state: { registered: true } });
     } catch (caught) {
       toast.error(apiErrorMessage(caught, t, { CONFLICT: "errorEmailExists" }));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
 
   const ruleItems = [
-    { ok: passwordRules.length, label: t("registerPage.rules.length", { min: MIN_PASSWORD_LENGTH }) },
+    {
+      ok: passwordRules.length,
+      label: t("registerPage.rules.length", {
+        min: MIN_PASSWORD_LENGTH,
+        max: MAX_PASSWORD_LENGTH,
+      }),
+    },
     { ok: passwordRules.uppercase, label: t("registerPage.rules.uppercase") },
     { ok: passwordRules.number, label: t("registerPage.rules.number") },
     { ok: passwordRules.special, label: t("registerPage.rules.special") },
@@ -79,7 +93,7 @@ function Register() {
       type="button"
       onClick={() => setShowPassword((value) => !value)}
       aria-label={showPassword ? t("registerPage.hidePassword") : t("registerPage.showPassword")}
-      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-200"
+      className="absolute right-3 top-1/2 -translate-y-1/2 rounded text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
     >
       <svg
         className="h-4 w-4"
@@ -195,7 +209,7 @@ function Register() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-500/25 disabled:cursor-not-allowed disabled:opacity-70"
+          className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/25 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? t("loading") : t("registerButton")}
         </button>
@@ -203,7 +217,10 @@ function Register() {
 
       <p className="mt-6 text-center text-sm text-slate-400">
         {t("registerPage.haveAccount")}{" "}
-        <Link to="/login" className="font-semibold text-blue-400 transition hover:text-blue-300">
+        <Link
+          to="/login"
+          className="rounded font-semibold text-blue-400 transition hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        >
           {t("registerPage.signIn")}
         </Link>
       </p>

@@ -1,31 +1,24 @@
 <!--
 Sync Impact Report
 ==================
-Version change: Template (unratified) → 1.0.0
+Version change: 1.0.0 → 1.1.0
 Modified principles:
-  - Template Principle 1 → I. Centralized API Service Layer & Backend Contract Alignment
-  - Template Principle 2 → II. Complete Asynchronous UI State Coverage
-  - Template Principle 3 → III. Centralized Currency & Money Formatting
-  - Template Principle 4 → IV. Form Validation & Double-Submit Protection
-  - Template Principle 5 → V. Responsive Design & Foundational Accessibility (a11y)
-Added principles:
-  - VI. Strict TypeScript, Localization & Modular Frontend Architecture
+  - I. Centralized API Service Layer & Backend Contract Alignment (updated domain model examples and AbortController hook references to reflect shipped product detail, stock, and cart modules)
+  - III. Centralized Currency & Money Formatting (updated to codify `src/utils/currency.ts` as the active centralized formatter; removed stale `ProductCard.tsx` colocation note)
+Modified sections:
+  - Technology Stack & Architectural Constraints (added Vitest + Testing Library testing stack, `/products/:id` public route, and updated `src/` layout)
+  - Development Workflow & Quality Gates (promoted `npm test` (`vitest run`) to a mandatory local & CI quality gate and updated Automated Testing Policy and PR checklist)
+  - Governance (updated Baseline Debt Tracking to remove resolved currency utility and test harness items)
 Added sections:
-  - Technology Stack & Architectural Constraints (replaced template section 2)
-  - Development Workflow & Quality Gates (replaced template section 3)
-  - Governance (ratified)
+  - None
 Removed sections:
   - None
+Resolved TODOs (since v1.0.0):
+  - TODO(CURRENCY_UTILITY): Resolved — `formatProductPrice` and `DEFAULT_CURRENCY` now live in `src/utils/currency.ts` and are imported by all consumers.
+  - TODO(TEST_HARNESS): Resolved — Vitest (`vitest.config.ts`), `jsdom`, and Testing Library (`src/test/setup.ts`) are installed and enforced via `npm test`.
 Follow-up TODOs (tracked outside this governance-only change):
-  - TODO(CURRENCY_UTILITY): Extract `formatProductPrice` from `src/components/ProductCard.tsx`
-    into a dedicated module under `src/utils/` and update all consumers (`ProductCard.tsx`,
-    `ActiveFilterBadges.tsx`, `ProductStatusMessage.tsx`) to import from it.
-  - TODO(API_SERVICES): Encapsulate direct `api.get` / `api.post` calls inside typed domain
-    service modules under `src/api/` so hooks and providers do not embed endpoint paths directly.
-  - TODO(TEST_HARNESS): No automated test runner is currently installed in `package.json`;
-    introduce a Vite-compatible test framework before shipping transactional checkout flows.
-  - TODO(A11Y_I18N_AUDIT): Localize remaining hardcoded `aria-label` strings in
-    `ActiveFilterBadges.tsx`, `MobileFilterDrawer.tsx`, and `Pagination.tsx` via `src/i18n.ts`.
+  - TODO(API_SERVICES): Typed domain modules now exist for `productApi.ts`, `stockApi.ts`, and `cartApi.ts`; encapsulate remaining direct `api.get` / `api.post` calls in `src/hooks/useProducts.ts` and `src/context/AuthProvider.tsx` inside domain modules under `src/api/`.
+  - TODO(A11Y_I18N_AUDIT): Localize remaining hardcoded `aria-label` strings in `ActiveFilterBadges.tsx`, `MobileFilterDrawer.tsx`, and `Pagination.tsx` via `src/i18n.ts`.
 -->
 
 # E-Commerce Client (TechCart) Constitution
@@ -44,19 +37,19 @@ directly.
   to `http://localhost:8080` in `vite.config.ts`) with `withCredentials: true` enabled for
   cookie-backed session refresh.
 - **1-to-1 Backend Contract Alignment**: Request payloads, query parameters, paginated envelopes
-  (`Page<T>`), domain models (`Product`, `Category`, `User`, `UserRole`), and error bodies
-  (`ApiErrorResponse`) defined under `src/types/` MUST match the backend API contract strictly.
-  Untyped `any` responses or silent shape guessing are PROHIBITED.
+  (`Page<T>`), domain models (`Product`, `StockResponse`, `AddToCartRequest`, `Category`, `User`,
+  `UserRole`), and error bodies (`ApiErrorResponse`) defined under `src/types/` MUST match the
+  backend API contract strictly. Untyped `any` responses or silent shape guessing are PROHIBITED.
 - **Centralized Auth Lifecycle & Error Normalization**: Bearer token attachment, `401` token
   refresh queueing (`/auth/refresh`), session expiry events (`auth:token-refreshed`,
   `auth:session-expired`), and error mapping (`toApiError`, `apiErrorMessage`) MUST remain
   centralized in `src/api/` and `src/context/AuthProvider.tsx`.
 - **Request Cancellation**: Read-only `GET` data-fetching hooks triggered by navigation, search,
   pagination, or filters MUST pass an `AbortController` signal to cancel stale in-flight requests
-  (following `src/hooks/useProducts.ts`). Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`—
-  especially cart, checkout, order, and payment actions) MUST NOT be aborted via `AbortController`
-  on unmount or re-trigger; they MUST instead rely on in-flight double-submit locking and
-  `Idempotency-Key` protection (Principle IV).
+  (following `src/hooks/useProducts.ts` and `src/hooks/useProductDetail.ts`). Mutating requests
+  (`POST`, `PUT`, `PATCH`, `DELETE`—especially cart, checkout, order, and payment actions) MUST
+  NOT be aborted via `AbortController` on unmount or re-trigger; they MUST instead rely on
+  in-flight double-submit locking and `Idempotency-Key` protection (Principle IV).
 
 **Rationale**: Centralizing transport, auth refresh, cancellation, and DTO types prevents
 contract drift with the backend, eliminates duplicated error handling, and avoids race
@@ -90,14 +83,15 @@ Every monetary value rendered in the UI—including product prices, price filter
 line totals, discounts, shipping costs, taxes, order totals, and payment summaries—MUST be
 formatted through a single centralized currency formatting utility under `src/utils/`.
 
-- **Single Formatting Utility**: Formatting MUST use `Intl.NumberFormat` aligned with the
-  active `i18n` locale (`tr-TR` for `tr`, `en-US` for `en`), accepting the backend-supplied ISO
-  4217 `currency` code with `DEFAULT_CURRENCY = "TRY"` as the sole fallback.
+- **Single Formatting Utility**: Formatting MUST use `formatProductPrice` in
+  `src/utils/currency.ts`, backed by `Intl.NumberFormat` aligned with the active `i18n` locale
+  (`tr-TR` for `tr`, `en-US` for `en`), accepting the backend-supplied ISO 4217 `currency` code
+  with `DEFAULT_CURRENCY = "TRY"` as the sole fallback.
 - **Prohibition on Ad-Hoc Formatting**: Inline string concatenation (e.g., `` `${price} TL` ``),
   scattered `.toFixed()` calls, or duplicate `Intl.NumberFormat` instantiations inside UI
-  components are PROHIBITED. Existing component-colocated formatting (`formatProductPrice` in
-  `src/components/ProductCard.tsx`) MUST be consolidated into `src/utils/` and imported from
-  there by all consumers.
+  components are PROHIBITED. All UI consumers (`ProductCard.tsx`, `ProductDetail.tsx`,
+  `ActiveFilterBadges.tsx`, `ProductStatusMessage.tsx`, and all future cart/checkout/order views)
+  MUST import formatting helpers from `src/utils/currency.ts`.
 - **Backend Monetary Authority**: The client MUST treat backend-returned prices, currency codes,
   and totals as authoritative and MUST NOT compute independent binding financial totals for
   checkout or payment submission.
@@ -197,10 +191,10 @@ unless an amendment or approved architectural plan explicitly introduces a new d
 - **Core Runtime & Build**: React 19 (`react`, `react-dom`), TypeScript 6 (`~6.0.2`, ESM),
   Vite 8 (`vite`, `@vitejs/plugin-react`), managed with `npm` (`package-lock.json`).
 - **Routing**: React Router v7 (`react-router-dom`) with `BrowserRouter` in `src/main.tsx` and
-  centralized route definitions in `src/App.tsx`. Public routes (`/products`, `/login`,
-  `/register`), authenticated customer routes (`/profile`, `/cart`, `/orders`, `/addresses`),
-  and admin routes (`/admin/orders`, `/admin/payments`, `/categories`, `/stocks`, `/users`)
-  MUST preserve the `AuthLayout` vs. `Navbar` shell split.
+  centralized route definitions in `src/App.tsx`. Public routes (`/products`, `/products/:id`,
+  `/login`, `/register`), authenticated customer routes (`/profile`, `/cart`, `/orders`,
+  `/addresses`), and admin routes (`/admin/orders`, `/admin/payments`, `/categories`, `/stocks`,
+  `/users`) MUST preserve the `AuthLayout` vs. `Navbar` shell split.
 - **Networking**: Axios (`axios`) via `src/api/axiosInstance.ts` with `VITE_API_URL ?? "/api/v1"`
   and Vite dev proxy `/api` → `http://localhost:8080`.
 - **State Management**: React Context (`src/context/AuthProvider.tsx`) for session/auth state,
@@ -214,43 +208,53 @@ unless an amendment or approved architectural plan explicitly introduces a new d
   configured in `src/i18n.ts` (`tr` fallback, `en` supported).
 - **Linting**: ESLint 10 flat config (`eslint.config.js`) enforcing `@eslint/js`,
   `typescript-eslint`, `eslint-plugin-react-hooks`, and `eslint-plugin-react-refresh`.
+- **Testing**: Vitest 5 (`vitest`, `vitest.config.ts`) with `jsdom`, `@testing-library/react`,
+  `@testing-library/jest-dom`, and `@testing-library/user-event` (`src/test/setup.ts`), executed
+  via `npm test` (`vitest run`).
 - **Canonical `src/` Layout**:
-  - `src/api/`: Axios singleton, error normalization/localization, and domain API modules.
+  - `src/api/`: Axios singleton, error normalization/localization, and typed domain API modules
+    (`productApi.ts`, `stockApi.ts`, `cartApi.ts`).
   - `src/types/`: Backend-aligned TypeScript DTO and pagination interfaces (`api.ts`).
   - `src/context/`: Shared React contexts and consumer hooks (`AuthProvider`, `useAuth`).
-  - `src/hooks/`: Feature-level stateful hooks (`useProducts.ts`, future cart/order hooks).
+  - `src/hooks/`: Feature-level stateful hooks (`useProducts.ts`, `useProductDetail.ts`, future
+    cart/order hooks).
   - `src/utils/`: Pure utilities (validation, URL/filter helpers, category labels, centralized
-    currency formatting).
+    currency formatting in `currency.ts`).
   - `src/components/`: Reusable UI components, layout shells, and route guards.
   - `src/pages/`: Route-level pages replacing `AccountPlaceholder` as features ship.
+  - `src/test/`: Shared Vitest/Testing Library setup (`setup.ts`), alongside colocated `*.test.ts`
+    and `*.test.tsx` unit and component suites.
 
 ## Development Workflow & Quality Gates
 
-Every change MUST pass the repository's static quality gates and constitutional review checks
-before merge.
+Every change MUST pass the repository's static quality gates, automated test suite, and
+constitutional review checks before merge.
 
 - **Mandatory Local & CI Checks**:
   - `npm run lint` (`eslint .`) MUST exit with zero errors and no React Hooks or React Refresh
     violations.
   - `npm run build` (`tsc -b && vite build`) MUST complete with zero TypeScript compilation or
     bundling errors.
-- **Automated Testing Policy**: No automated test runner is currently configured in
-  `package.json`. Until a Vite-compatible test suite is adopted (tracked as a follow-up item),
-  every PR MUST include documented manual verification across mobile, tablet, and desktop
-  viewports, both `tr` and `en` locales, keyboard navigation, and `loading`/`empty`/`error`
-  states. Once an automated test harness is added—and prior to releasing production checkout or
-  payment flows—automated tests MUST cover centralized currency formatting, pure validators,
-  API error/refresh handling, double-submit guards, and core cart/checkout user journeys.
+  - `npm test` (`vitest run`) MUST pass with zero failing or skipped critical-path tests.
+- **Automated Testing Policy**: Vitest (`vitest.config.ts`) and React Testing Library
+  (`src/test/setup.ts`) are active and mandatory for all new or modified features. Automated tests
+  MUST cover centralized currency formatting, pure validators/utilities, typed domain API modules
+  and error/refresh handling, double-submit guards, `loading`/`empty`/`error`/`success` UI states,
+  and core catalog, cart, and checkout user journeys. In addition to passing `npm test`, PRs
+  introducing or altering UI flows SHOULD include manual verification across mobile, tablet, and
+  desktop viewports, both `tr` and `en` locales, and keyboard navigation.
 - **Pull Request Compliance Checklist**: Reviewers MUST verify that:
   1. Zero direct `fetch` or raw `axios` calls exist inside `src/pages/` or `src/components/`.
   2. All API request/response types in `src/types/` match the backend contract.
   3. Every async view renders `loading`, `empty`, and `error` states with recovery paths.
-  4. All monetary amounts use the centralized currency formatter under `src/utils/`.
+  4. All monetary amounts use `formatProductPrice` from `src/utils/currency.ts`.
   5. All forms validate client-side, surface localized server errors, and protect mutating
      cart/checkout buttons against double submission.
   6. All new UI strings and `aria-label` attributes exist in both `tr` and `en` in `src/i18n.ts`.
   7. Responsive layout and keyboard/a11y basics (labels, focus rings, alt text, live regions)
      are verified.
+  8. Automated tests cover affected utilities, domain API modules, async UI states, and mutation
+     guards, and `npm test` passes cleanly.
 
 ## Governance
 
@@ -270,10 +274,12 @@ supersedes conflicting ad-hoc coding conventions.
     redefinitions.
   - `MINOR`: Addition of a new principle or section, or material expansion of normative rules.
   - `PATCH`: Clarifications, wording refinements, or typo fixes that do not alter requirements.
-- **Baseline Debt Tracking**: Pre-existing baseline gaps discovered at ratification (such as
-  extracting `formatProductPrice` from `src/components/ProductCard.tsx` into `src/utils/`,
-  wrapping direct `api` calls in domain service modules under `src/api/`, localizing remaining
-  hardcoded `aria-label` strings, and introducing an automated test runner) MUST be resolved
-  incrementally as affected areas are modified or via dedicated follow-up tasks.
+- **Baseline Debt Tracking**: Remaining pre-existing baseline gaps (such as wrapping direct `api`
+  calls in `src/hooks/useProducts.ts` and `src/context/AuthProvider.tsx` inside typed domain
+  service modules under `src/api/`, localizing remaining hardcoded `aria-label` strings in
+  `ActiveFilterBadges.tsx`, `MobileFilterDrawer.tsx`, and `Pagination.tsx`, and expanding Vitest
+  coverage to pre-existing modules such as `validators.ts`, `axiosInstance.ts`, and
+  `AuthProvider.tsx`) MUST be resolved incrementally as affected areas are modified or via
+  dedicated follow-up tasks.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
+**Version**: 1.1.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-07

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { TFunction } from "i18next";
 import type { Product } from "../types/api";
@@ -12,9 +13,13 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ product, t, language }: ProductCardProps) {
+  const [failedImageKey, setFailedImageKey] = useState<string | null>(null);
   const theme = themeFor(product.categoryName);
   const categoryLabel = translateCategoryName(product.categoryName, t);
   const locale = language.toLowerCase().startsWith("tr") ? "tr" : "en";
+  const currentImageKey = `${product.id}:${product.imageUrl ?? ""}`;
+  const hasImage = Boolean(product.imageUrl?.trim()) && failedImageKey !== currentImageKey;
+  const isOutOfStock = product.availableQuantity <= 0;
 
   return (
     <li className="flex">
@@ -26,11 +31,12 @@ export default function ProductCard({ product, t, language }: ProductCardProps) 
         <div
           className={`relative flex h-36 items-center justify-center bg-gradient-to-br ${theme.gradient}`}
         >
-          {product.imageUrl ? (
+          {hasImage && product.imageUrl ? (
             <img
               src={product.imageUrl}
               alt={product.name}
               loading="lazy"
+              onError={() => setFailedImageKey(currentImageKey)}
               className="h-full w-full object-cover"
             />
           ) : (
@@ -51,6 +57,16 @@ export default function ProductCard({ product, t, language }: ProductCardProps) 
           <span className="absolute left-3 top-3 rounded-full bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-200 backdrop-blur">
             {categoryLabel}
           </span>
+
+          {isOutOfStock && (
+            <span className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-950/85 px-2.5 py-1 text-[11px] font-semibold text-rose-200 backdrop-blur">
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-rose-400"
+                aria-hidden="true"
+              />
+              {t("productsPage.outOfStock")}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-1 flex-col p-4">

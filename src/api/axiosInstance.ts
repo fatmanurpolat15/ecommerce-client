@@ -1,5 +1,6 @@
 import axios from "axios";
 import type { AxiosError, InternalAxiosRequestConfig } from "axios";
+import type { RefreshResponse } from "../types/api";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
 
@@ -70,10 +71,14 @@ api.interceptors.response.use(
     const originalRequest = error.config as InternalAxiosRequestConfig | undefined;
 
     const isUnauthorized = error.response?.status === 401;
-    const isRefreshCall = originalRequest?.url?.includes("/auth/refresh");
-    const isLoginCall = originalRequest?.url?.includes("/auth/login");
+    const requestUrl = originalRequest?.url ?? "";
+    const isAuthBypassCall =
+      requestUrl.includes("/auth/refresh") ||
+      requestUrl.includes("/auth/login") ||
+      requestUrl.includes("/auth/register") ||
+      requestUrl.includes("/auth/logout");
 
-    if (!isUnauthorized || !originalRequest || originalRequest._retry || isRefreshCall || isLoginCall) {
+    if (!isUnauthorized || !originalRequest || originalRequest._retry || isAuthBypassCall) {
       return Promise.reject(error);
     }
 
@@ -88,12 +93,15 @@ api.interceptors.response.use(
     isRefreshing = true;
 
     try {
-      const refreshResponse = await axios.post<{ token: string }>(
+      const refreshResponse = await axios.post<RefreshResponse>(
         `${API_BASE_URL}/auth/refresh`,
         {},
         { withCredentials: true },
       );
       const newToken = refreshResponse.data.token;
+      if (!newToken) {
+        throw new Error("Missing access token in refresh response.");
+      }
       localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
       window.dispatchEvent(new CustomEvent("auth:token-refreshed", { detail: newToken }));
       processQueue(null);
@@ -159,6 +167,10 @@ export function toApiError(
   const message = data?.message ?? fallback;
   const timestamp = data?.timestamp;
 
+  if (status >= 500 && status < 600) {
+    return { code: "SERVER_ERROR", status, message, timestamp };
+  }
+
   switch (status) {
     case 400:
       return { code: "BAD_REQUEST", status, message, timestamp };
@@ -170,8 +182,6 @@ export function toApiError(
       return { code: "NOT_FOUND", status, message, timestamp };
     case 409:
       return { code: "CONFLICT", status, message, timestamp };
-    case 500:
-      return { code: "SERVER_ERROR", status, message, timestamp };
     default:
       return { code: "UNKNOWN_ERROR", status, message, timestamp };
   }

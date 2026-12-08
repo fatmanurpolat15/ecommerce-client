@@ -5,13 +5,15 @@ import type { Category } from "../types/api";
 import { translateCategoryName } from "../utils/categoryLabel";
 
 interface CategorySidebarProps {
+  idPrefix?: string;
   categories: Category[];
+  categoriesError?: string | null;
   selectedCategoryIds: number[];
   onToggleCategory: (id: number) => void;
   onClearCategories: () => void;
   t: TFunction;
 
-  // Fiyat filtresi props
+  // Price filter props
   minPrice: string;
   maxPrice: string;
   priceValidationError: string | null;
@@ -24,7 +26,9 @@ interface CategorySidebarProps {
 }
 
 export default function CategorySidebar({
+  idPrefix = "sidebar",
   categories,
+  categoriesError = null,
   selectedCategoryIds,
   onToggleCategory,
   onClearCategories,
@@ -52,10 +56,13 @@ export default function CategorySidebar({
   }, [categories, categorySearchQuery, t]);
 
   const hasSelectedCategories = selectedCategoryIds.length > 0;
+  const minPriceId = `${idPrefix}-minPrice`;
+  const maxPriceId = `${idPrefix}-maxPrice`;
+  const priceErrorId = `${idPrefix}-price-error`;
 
   return (
     <aside className="w-full space-y-6" aria-label={t("productsPage.filtersTitle")}>
-      {/* Kategori Filtresi Kartı */}
+      {/* Category Filter Card */}
       <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/20 backdrop-blur-xl">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -73,14 +80,14 @@ export default function CategorySidebar({
             <button
               type="button"
               onClick={onClearCategories}
-              className="text-xs font-medium text-slate-400 transition hover:text-blue-400"
+              className="text-xs font-medium text-slate-400 transition hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
               {t("productsPage.clearAllCategories")}
             </button>
           )}
         </div>
 
-        {/* Kategori Arama Kutusu (Kategori sayısı fazlaysa) */}
+        {/* Category Search Box (when more than 5 categories) */}
         {categories.length > 5 && (
           <div className="relative mb-3">
             <svg
@@ -106,13 +113,21 @@ export default function CategorySidebar({
           </div>
         )}
 
-        {/* Kategori Listesi (Checkboxlar) */}
+        {categoriesError && (
+          <p
+            role="status"
+            className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          >
+            {categoriesError}
+          </p>
+        )}
+
+        {/* Category Checklist */}
         <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-          {/* Tüm Kategoriler Seçeneği */}
           <button
             type="button"
             onClick={onClearCategories}
-            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
+            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
               !hasSelectedCategories
                 ? "border-blue-500/40 bg-blue-500/15 text-blue-300 shadow-sm"
                 : "border-transparent text-slate-300 hover:bg-white/5"
@@ -120,7 +135,7 @@ export default function CategorySidebar({
           >
             <span>{t("productsPage.allCategories")}</span>
             {!hasSelectedCategories && (
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-400" aria-hidden="true" />
             )}
           </button>
 
@@ -163,7 +178,7 @@ export default function CategorySidebar({
             );
           })}
 
-          {filteredCategories.length === 0 && (
+          {!categoriesError && filteredCategories.length === 0 && (
             <p className="py-2 text-center text-xs text-slate-500">
               {t("productsPage.noResults")}
             </p>
@@ -171,7 +186,7 @@ export default function CategorySidebar({
         </div>
       </div>
 
-      {/* Fiyat Aralığı Kartı */}
+      {/* Price Range Card */}
       <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/20 backdrop-blur-xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-semibold tracking-tight text-white">
@@ -181,50 +196,54 @@ export default function CategorySidebar({
             <button
               type="button"
               onClick={onClearPriceFilter}
-              className="text-xs font-medium text-slate-400 transition hover:text-blue-400"
+              className="text-xs font-medium text-slate-400 transition hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
               {t("productsPage.clearFilter")}
             </button>
           )}
         </div>
 
-        <form onSubmit={onApplyPriceFilter} className="space-y-3">
+        <form onSubmit={onApplyPriceFilter} noValidate className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor="sidebar-minPrice" className="mb-1 block text-xs font-medium text-slate-400">
+              <label htmlFor={minPriceId} className="mb-1 block text-xs font-medium text-slate-400">
                 {t("productsPage.minPrice")}
               </label>
               <input
-                id="sidebar-minPrice"
+                id={minPriceId}
                 type="number"
                 min="0"
                 step="0.01"
                 placeholder="0"
                 value={minPrice}
                 onChange={(e) => onMinPriceChange(e.target.value)}
+                aria-invalid={Boolean(priceValidationError)}
+                aria-describedby={priceValidationError ? priceErrorId : undefined}
                 className="w-full rounded-lg border border-white/10 bg-slate-950/50 px-2.5 py-1.5 text-xs text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
 
             <div>
-              <label htmlFor="sidebar-maxPrice" className="mb-1 block text-xs font-medium text-slate-400">
+              <label htmlFor={maxPriceId} className="mb-1 block text-xs font-medium text-slate-400">
                 {t("productsPage.maxPrice")}
               </label>
               <input
-                id="sidebar-maxPrice"
+                id={maxPriceId}
                 type="number"
                 min="0"
                 step="0.01"
                 placeholder="10000"
                 value={maxPrice}
                 onChange={(e) => onMaxPriceChange(e.target.value)}
+                aria-invalid={Boolean(priceValidationError)}
+                aria-describedby={priceValidationError ? priceErrorId : undefined}
                 className="w-full rounded-lg border border-white/10 bg-slate-950/50 px-2.5 py-1.5 text-xs text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
           </div>
 
           {priceValidationError && (
-            <p role="alert" className="text-xs text-red-400">
+            <p id={priceErrorId} role="alert" className="text-xs text-red-400">
               {priceValidationError}
             </p>
           )}
@@ -233,7 +252,7 @@ export default function CategorySidebar({
             <button
               type="submit"
               disabled={searching}
-              className="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-70"
+              className="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {t("productsPage.applyFilter")}
             </button>
@@ -243,7 +262,7 @@ export default function CategorySidebar({
                 type="button"
                 onClick={onClearPriceFilter}
                 disabled={searching}
-                className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 focus:outline-none"
+                className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
                 {t("productsPage.clearFilter")}
               </button>

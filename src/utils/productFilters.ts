@@ -1,6 +1,4 @@
-import type { TFunction } from "i18next";
-import type { Category, Page } from "../types/api";
-import { translateCategoryName } from "./categoryLabel";
+import type { Page, PriceRange } from "../types/api";
 
 export const PAGE_SIZE = 12;
 
@@ -8,113 +6,170 @@ export function extractItems<T>(data: T[] | Page<T>): T[] {
   return Array.isArray(data) ? data : data.content;
 }
 
-export function normalize(value: string): string {
-  return value.trim().toLocaleLowerCase("tr");
+export function parseSearchQueryFromUrl(searchParams: URLSearchParams): string {
+  return (searchParams.get("q") ?? "").trim();
 }
 
-export function matchCategory(
-  categories: Category[],
-  term: string,
-  t: TFunction,
-): Category | undefined {
-  const normalizedTerm = normalize(term);
-  if (!normalizedTerm) {
-    return undefined;
+function parsePositiveIntegerIds(rawValues: string[]): number[] {
+  const seen = new Set<number>();
+  const result: number[] = [];
+
+  for (const raw of rawValues) {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      continue;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed) && parsed > 0 && !seen.has(parsed)) {
+      seen.add(parsed);
+      result.push(parsed);
+    }
   }
 
-  const aliasesFor = (category: Category) => [
-    normalize(category.name),
-    normalize(translateCategoryName(category.name, t)),
-  ];
-
-  return (
-    categories.find((category) => aliasesFor(category).includes(normalizedTerm)) ??
-    categories.find((category) =>
-      aliasesFor(category).some((alias) => alias.includes(normalizedTerm)),
-    )
-  );
+  return result;
 }
 
 export function parseCategoryIdsFromUrl(searchParams: URLSearchParams): number[] {
-  const categoriesParam = searchParams.get("categories");
-  if (categoriesParam) {
-    return categoriesParam
-      .split(",")
-      .map((id) => Number(id.trim()))
-      .filter((id) => !isNaN(id) && id > 0);
+  if (searchParams.has("categories")) {
+    const categoriesParam = searchParams.get("categories") ?? "";
+    return parsePositiveIntegerIds(categoriesParam.split(","));
   }
+
   const allCategoryParams = searchParams.getAll("category");
   if (allCategoryParams.length > 0) {
-    return allCategoryParams
-      .map((id) => Number(id.trim()))
-      .filter((id) => !isNaN(id) && id > 0);
+    return parsePositiveIntegerIds(
+      allCategoryParams.flatMap((value) => value.split(",")),
+    );
   }
+
   const single = searchParams.get("categoryId");
-  if (single) {
-    const num = Number(single.trim());
-    if (!isNaN(num) && num > 0) return [num];
+  if (single !== null) {
+    return parsePositiveIntegerIds([single]);
   }
+
   return [];
 }
 
-export function parsePriceRangeFromUrl(
-  searchParams: URLSearchParams,
-): { min: number; max: number } | null {
+export function parsePriceRangeFromUrl(searchParams: URLSearchParams): PriceRange | null {
   const rawMin = searchParams.get("min");
   const rawMax = searchParams.get("max");
 
-  const parsedMin = rawMin !== null && rawMin.trim() !== "" ? Number(rawMin) : null;
-  const parsedMax = rawMax !== null && rawMax.trim() !== "" ? Number(rawMax) : null;
+  const parsedMin = rawMin !== null && rawMin.trim() !== "" ? Number(rawMin.trim()) : null;
+  const parsedMax = rawMax !== null && rawMax.trim() !== "" ? Number(rawMax.trim()) : null;
 
-  const validMin = parsedMin !== null && !isNaN(parsedMin) && parsedMin >= 0 ? parsedMin : null;
-  const validMax = parsedMax !== null && !isNaN(parsedMax) && parsedMax >= 0 ? parsedMax : null;
+  const validMin =
+    parsedMin !== null && Number.isFinite(parsedMin) && parsedMin >= 0 ? parsedMin : null;
+  const validMax =
+    parsedMax !== null && Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : null;
 
   if (validMin === null && validMax === null) {
     return null;
   }
 
-  return {
-    min: validMin ?? 0,
-    max: validMax ?? Number.MAX_SAFE_INTEGER,
-  };
+  if (validMin !== null && validMax !== null && validMin > validMax) {
+    return null;
+  }
+
+  return { min: validMin, max: validMax };
 }
 
-export function buildProductsRequest(
-  categories: Category[],
-  term: string,
-  selectedCategoryIds: number[],
-  t: TFunction,
-  page: number,
-  size: number,
-  priceRange?: { min: number; max: number } | null,
-): { url: string; params: URLSearchParams } {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
-
-  const matchedCat =
-    selectedCategoryIds.length === 0 ? matchCategory(categories, term, t) : undefined;
-  const targetCategoryIds =
-    selectedCategoryIds.length > 0
-      ? selectedCategoryIds
-      : matchedCat
-        ? [matchedCat.id]
-        : [];
-
-  if (priceRange) {
-    params.append("minPrice", String(priceRange.min));
-    params.append("maxPrice", String(priceRange.max));
-    targetCategoryIds.forEach((id) => params.append("categoryIds", String(id)));
-    return { url: "/products/price", params };
+export function parsePageFromUrl(searchParams: URLSearchParams): number {
+  const rawPage = searchParams.get("page")?.trim();
+  if (!rawPage || !/^\d+$/.test(rawPage)) {
+    return 0;
   }
 
-  if (targetCategoryIds.length > 0) {
-    targetCategoryIds.forEach((id) => params.append("categoryIds", String(id)));
-    return { url: "/products", params };
+  const parsed = Number(rawPage);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return 0;
   }
 
-  if (term) {
-    params.append("keyword", term);
-    return { url: "/products/search", params };
+  return parsed - 1;
+}
+
+export interface CatalogUrlState {
+  q?: string;
+  categoryIds?: number[];
+  priceRange?: PriceRange | null;
+  page?: number;
+}
+
+export function buildCatalogSearchParams(state: CatalogUrlState): URLSearchParams {
+  const params = new URLSearchParams();
+
+  const trimmedQuery = state.q?.trim();
+  if (trimmedQuery) {
+    params.set("q", trimmedQuery);
   }
 
-  return { url: "/products", params };
+  if (state.categoryIds && state.categoryIds.length > 0) {
+    const validIds = parsePositiveIntegerIds(state.categoryIds.map(String));
+    if (validIds.length > 0) {
+      params.set("categories", validIds.join(","));
+    }
+  }
+
+  if (state.priceRange) {
+    const { min, max } = state.priceRange;
+    const validMin = min !== null && Number.isFinite(min) && min >= 0 ? min : null;
+    const validMax = max !== null && Number.isFinite(max) && max >= 0 ? max : null;
+
+    if (!(validMin !== null && validMax !== null && validMin > validMax)) {
+      if (validMin !== null) {
+        params.set("min", String(validMin));
+      }
+      if (validMax !== null) {
+        params.set("max", String(validMax));
+      }
+    }
+  }
+
+  if (typeof state.page === "number" && Number.isInteger(state.page) && state.page > 0) {
+    params.set("page", String(state.page + 1));
+  }
+
+  return params;
+}
+
+export type PriceValidationErrorKey =
+  | "productsPage.priceInvalid"
+  | "productsPage.priceMinGreaterThanMax";
+
+export interface PriceValidationResult {
+  valid: boolean;
+  errorKey: PriceValidationErrorKey | null;
+  range: PriceRange | null;
+}
+
+export function validatePriceInputs(
+  minInput: string,
+  maxInput: string,
+): PriceValidationResult {
+  const minTrimmed = minInput.trim();
+  const maxTrimmed = maxInput.trim();
+
+  if (minTrimmed === "" && maxTrimmed === "") {
+    return { valid: true, errorKey: null, range: null };
+  }
+
+  const parsedMin = minTrimmed !== "" ? Number(minTrimmed) : null;
+  const parsedMax = maxTrimmed !== "" ? Number(maxTrimmed) : null;
+
+  if (parsedMin !== null && (!Number.isFinite(parsedMin) || parsedMin < 0)) {
+    return { valid: false, errorKey: "productsPage.priceInvalid", range: null };
+  }
+
+  if (parsedMax !== null && (!Number.isFinite(parsedMax) || parsedMax < 0)) {
+    return { valid: false, errorKey: "productsPage.priceInvalid", range: null };
+  }
+
+  if (parsedMin !== null && parsedMax !== null && parsedMin > parsedMax) {
+    return { valid: false, errorKey: "productsPage.priceMinGreaterThanMax", range: null };
+  }
+
+  return {
+    valid: true,
+    errorKey: null,
+    range: { min: parsedMin, max: parsedMax },
+  };
 }

@@ -11,7 +11,7 @@ import { themeFor } from "../utils/categoryTheme";
 import { formatProductPrice } from "../utils/currency";
 
 const MAX_ADD_QUANTITY = 10;
-const LOW_STOCK_THRESHOLD = 5;
+const LOW_STOCK_THRESHOLD = 3;
 
 function ProductDetail() {
   const { id } = useParams<{ id: string }>();
@@ -30,9 +30,11 @@ function ProductDetail() {
   const submittingRef = useRef(false);
 
   const availableQuantity = stock?.availableQuantity ?? 0;
-  const isOutOfStock = !product || !product.active || availableQuantity <= 0;
-  const isLowStock = !isOutOfStock && availableQuantity <= LOW_STOCK_THRESHOLD;
-  const maxQuantity = isOutOfStock ? 0 : Math.min(MAX_ADD_QUANTITY, availableQuantity);
+  const isInactive = product !== null && !product.active;
+  const isOutOfStock = product !== null && product.active && availableQuantity <= 0;
+  const isPurchaseDisabled = !product || isInactive || isOutOfStock;
+  const isLowStock = !isPurchaseDisabled && availableQuantity <= LOW_STOCK_THRESHOLD;
+  const maxQuantity = isPurchaseDisabled ? 0 : Math.min(MAX_ADD_QUANTITY, availableQuantity);
 
   const currentImageKey = product ? `${product.id}:${product.imageUrl ?? ""}` : null;
   const imageFailed = currentImageKey !== null && failedImageKey === currentImageKey;
@@ -58,21 +60,21 @@ function ProductDetail() {
   }
 
   function handleDecrement() {
-    if (quantity <= 1 || isOutOfStock || isAdmin || authLoading || isSubmitting) {
+    if (quantity <= 1 || isPurchaseDisabled || isAdmin || authLoading || isSubmitting) {
       return;
     }
     setQuantitySelection({ key: quantityKey, value: quantity - 1 });
   }
 
   function handleIncrement() {
-    if (quantity >= maxQuantity || isOutOfStock || isAdmin || authLoading || isSubmitting) {
+    if (quantity >= maxQuantity || isPurchaseDisabled || isAdmin || authLoading || isSubmitting) {
       return;
     }
     setQuantitySelection({ key: quantityKey, value: quantity + 1 });
   }
 
   async function handleAddToCart() {
-    if (authLoading || !product || isOutOfStock || isAdmin) {
+    if (authLoading || !product || isPurchaseDisabled || isAdmin) {
       return;
     }
 
@@ -258,7 +260,15 @@ function ProductDetail() {
                       {categoryLabel}
                     </span>
 
-                    {isOutOfStock ? (
+                    {isInactive ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-500/40 bg-slate-800/80 px-3 py-1 text-xs font-semibold text-slate-300">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-slate-400"
+                          aria-hidden="true"
+                        />
+                        {t("productDetail.unavailable")}
+                      </span>
+                    ) : isOutOfStock ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300">
                         <span
                           className="h-1.5 w-1.5 rounded-full bg-rose-400"
@@ -272,7 +282,7 @@ function ProductDetail() {
                           className="h-1.5 w-1.5 rounded-full bg-amber-400"
                           aria-hidden="true"
                         />
-                        {t("productDetail.inStockCount", { count: availableQuantity })}
+                        {t("productDetail.lowStockCount", { count: availableQuantity })}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
@@ -280,7 +290,7 @@ function ProductDetail() {
                           className="h-1.5 w-1.5 rounded-full bg-emerald-400"
                           aria-hidden="true"
                         />
-                        {t("productDetail.inStockCount", { count: availableQuantity })}
+                        {t("productDetail.inStock")}
                       </span>
                     )}
                   </div>
@@ -324,7 +334,11 @@ function ProductDetail() {
                             type="button"
                             onClick={handleDecrement}
                             disabled={
-                              quantity <= 1 || isOutOfStock || isAdmin || authLoading || isSubmitting
+                              quantity <= 1 ||
+                              isPurchaseDisabled ||
+                              isAdmin ||
+                              authLoading ||
+                              isSubmitting
                             }
                             aria-label={t("productDetail.decreaseQuantity")}
                             className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40"
@@ -360,7 +374,7 @@ function ProductDetail() {
                             onClick={handleIncrement}
                             disabled={
                               quantity >= maxQuantity ||
-                              isOutOfStock ||
+                              isPurchaseDisabled ||
                               isAdmin ||
                               authLoading ||
                               isSubmitting
@@ -383,7 +397,7 @@ function ProductDetail() {
                           </button>
                         </div>
 
-                        {!isOutOfStock && maxQuantity > 0 && (
+                        {!isPurchaseDisabled && maxQuantity > 0 && (
                           <span className="text-xs text-slate-400">
                             {t("productDetail.maxQuantityHint", { max: maxQuantity })}
                           </span>
@@ -416,7 +430,7 @@ function ProductDetail() {
                     <button
                       type="button"
                       onClick={handleAddToCart}
-                      disabled={isOutOfStock || isAdmin || authLoading || isSubmitting}
+                      disabled={isPurchaseDisabled || isAdmin || authLoading || isSubmitting}
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400 disabled:shadow-none"
                     >
                       {isSubmitting ? (
@@ -443,6 +457,8 @@ function ProductDetail() {
                           </svg>
                           <span>{t("productDetail.addingToCart")}</span>
                         </>
+                      ) : isInactive ? (
+                        <span>{t("productDetail.unavailable")}</span>
                       ) : isOutOfStock ? (
                         <span>{t("productDetail.outOfStock")}</span>
                       ) : (

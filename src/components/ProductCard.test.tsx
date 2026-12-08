@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ const SAMPLE_PRODUCT: Product = {
   imageUrl: "https://cdn.example.com/macbook-pro-14.jpg",
   categoryName: "Bilgisayar",
   active: true,
+  availableQuantity: 10,
 };
 
 function ProductDetailProbe() {
@@ -103,5 +104,28 @@ describe("ProductCard (EARS-01, EARS-15)", () => {
 
     renderProductCard(product, "en");
     expect(screen.getByText("I")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("renders prominent localized Out of Stock badge when availableQuantity === 0 and hides it when > 0", () => {
+    const inStock = renderProductCard({ ...SAMPLE_PRODUCT, availableQuantity: 5 }, "tr");
+    expect(screen.queryByText("Tükendi")).not.toBeInTheDocument();
+    inStock.unmount();
+
+    const outTr = renderProductCard({ ...SAMPLE_PRODUCT, availableQuantity: 0 }, "tr");
+    expect(screen.getByText("Tükendi")).toBeInTheDocument();
+    outTr.unmount();
+
+    renderProductCard({ ...SAMPLE_PRODUCT, availableQuantity: 0 }, "en");
+    expect(screen.getByText("Out of Stock")).toBeInTheDocument();
+  });
+
+  it("switches to category-themed placeholder when img fires onError", () => {
+    renderProductCard(SAMPLE_PRODUCT, "tr");
+
+    const image = screen.getByRole("img", { name: "MacBook Pro 14" });
+    fireEvent.error(image);
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("B")).toHaveAttribute("aria-hidden", "true");
   });
 });

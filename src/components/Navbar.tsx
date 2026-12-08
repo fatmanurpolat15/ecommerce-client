@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../context/useAuth";
@@ -10,13 +10,30 @@ interface NavbarItem {
 }
 
 function Navbar() {
-  const { token, user, logout } = useAuth();
+  const { token, user, loading, logout } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileOpen) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileOpen]);
+
   const menuItems: NavbarItem[] =
-    user?.role === "ADMIN"
+    !loading && user?.role === "ADMIN"
       ? [
           { label: t("products"), path: "/products" },
           { label: t("category"), path: "/categories" },
@@ -25,24 +42,27 @@ function Navbar() {
           { label: t("stock"), path: "/stocks" },
           { label: t("users"), path: "/users" },
         ]
-      : token
-      ? [
-          { label: t("products"), path: "/products" },
-          { label: t("cart"), path: "/cart" },
-          { label: t("orders"), path: "/orders" },
-        ]
-      : [{ label: t("products"), path: "/products" }];
+      : !loading && user?.role === "CUSTOMER"
+        ? [
+            { label: t("products"), path: "/products" },
+            { label: t("cart"), path: "/cart" },
+            { label: t("orders"), path: "/orders" },
+          ]
+        : [{ label: t("products"), path: "/products" }];
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
     setMobileOpen(false);
+    await logout();
     navigate("/products", { replace: true });
   }
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-slate-950/70 backdrop-blur-xl">
       <nav className="mx-auto flex max-w-7xl items-center px-4 py-3.5">
-        <Link to="/products" className="flex items-center gap-2.5">
+        <Link
+          to="/products"
+          className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+        >
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-sky-400 shadow-lg shadow-blue-500/30">
             <svg
               className="h-5 w-5 text-white"
@@ -60,12 +80,12 @@ function Navbar() {
           <span className="text-base font-semibold tracking-tight text-white">{t("brand")}</span>
         </Link>
 
-        <div className="hidden md:flex items-center gap-1 ml-6">
+        <div className="ml-6 hidden items-center gap-1 md:flex">
           {menuItems.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+              className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
               {item.label}
             </Link>
@@ -80,7 +100,8 @@ function Navbar() {
               <div className="flex items-center gap-2.5">
                 <Link
                   to="/profile"
-                  className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-sky-500 text-xs font-bold uppercase text-white shadow-md shadow-blue-600/25 transition hover:opacity-90"
+                  aria-label={t("profileMenu")}
+                  className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-sky-500 text-xs font-bold uppercase text-white shadow-md shadow-blue-600/25 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
                 >
                   {(user?.name ?? user?.email ?? "?").charAt(0)}
                   <span
@@ -94,8 +115,10 @@ function Navbar() {
                 </span>
                 <button
                   type="button"
-                  onClick={handleLogout}
-                  className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20"
+                  onClick={() => {
+                    void handleLogout();
+                  }}
+                  className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                 >
                   {t("logout")}
                 </button>
@@ -104,7 +127,8 @@ function Navbar() {
               <button
                 type="button"
                 onClick={() => setMobileOpen((open) => !open)}
-                className="inline-flex md:hidden h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 md:hidden"
+                aria-label={mobileOpen ? t("closeMenu") : t("openMenu")}
                 aria-expanded={mobileOpen}
                 aria-controls="mobile-menu"
               >
@@ -143,7 +167,7 @@ function Navbar() {
               <button
                 type="button"
                 onClick={() => navigate("/login")}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition hover:bg-blue-700"
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 {t("login")}
               </button>
@@ -163,7 +187,7 @@ function Navbar() {
                 key={item.path}
                 to={item.path}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
                 {item.label}
               </Link>
@@ -175,8 +199,10 @@ function Navbar() {
             </span>
             <button
               type="button"
-              onClick={handleLogout}
-              className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20"
+              onClick={() => {
+                void handleLogout();
+              }}
+              className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
             >
               {t("logout")}
             </button>
