@@ -153,7 +153,7 @@ All Backend `4xx`/`5xx` responses conform to `ApiErrorResponse`:
 These endpoints are defined in the shared Phase 1 contract so Backend and Client stay 100% synchronized:
 
 - **`GET /api/v1/auth/admin/dashboard`**: `ADMIN`-only (`200 OK` text; `401` unauthenticated; `403` `CUSTOMER`).
-- **`DELETE /api/v1/auth/users/{id}`**: `ADMIN`-only soft-deactivation (`200 OK` `"User deleted successfully"`; `400` bad ID; `401` unauthenticated; `403` `CUSTOMER`; `404` `"User not found"`; `409` self-deactivation or last active `ADMIN` conflict; `500` unexpected error).
+- **`DELETE /api/v1/auth/users/{id}`**: `ADMIN`-only soft-deactivation (`204 No Content` empty body; `400` bad ID; `401` unauthenticated; `403` `CUSTOMER`; `404` `"User not found"`; `409` self-deactivation or last active `ADMIN` conflict; `500` unexpected error).
   - *Current-Code Delta*: Backend `AuthController` currently binds `DELETE /api/v1/auth/{id}` and is tracked in Backend `tasks.md` to expose `DELETE /api/v1/auth/users/{id}`. Client `/users` route remains a Phase 1 `ADMIN`-only placeholder until User Management UI is built.
 
 ---
