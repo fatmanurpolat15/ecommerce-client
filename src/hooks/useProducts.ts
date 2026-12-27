@@ -1,39 +1,55 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { useTranslation } from "react-i18next";
-import api, { toApiError } from "../api/axiosInstance";
-import type { Category, Page, Product } from "../types/api";
+import { apiErrorMessage } from "../api/apiErrorMessage";
+import { getCategories } from "../api/categoryApi";
+import { getProducts } from "../api/productApi";
+import type { Category, Product } from "../types/api";
+import { DEFAULT_CURRENCY } from "../utils/currency";
 import {
   PAGE_SIZE,
-  DEFAULT_CURRENCY,
-  extractItems,
+  buildCatalogSearchParams,
   parseCategoryIdsFromUrl,
+  parsePageFromUrl,
   parsePriceRangeFromUrl,
-  buildProductsRequest,
-  matchCategory,
+  parseSearchQueryFromUrl,
+  validatePriceInputs,
 } from "../utils/productFilters";
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted || axios.isCancel(error)) {
+    return true;
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name: unknown }).name === "AbortError"
+  );
+}
 
 export function useProducts() {
   const { t, i18n } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [query, setQuery] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [page, setPage] = useState(0);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [minPrice, setMinPrice] = useState(() => searchParams.get("min") ?? "");
-  const [maxPrice, setMaxPrice] = useState(() => searchParams.get("max") ?? "");
-  const [priceValidationError, setPriceValidationError] = useState<string | null>(null);
 
-  // Single Source of Truth: URL parametrelerinden türetilen durumlar
+  // Single Source of Truth derived from URL query parameters
+  const searchTerm = useMemo(
+    () => parseSearchQueryFromUrl(searchParams),
+    [searchParams],
+  );
+
   const selectedCategoryIds = useMemo(
     () => parseCategoryIdsFromUrl(searchParams),
     [searchParams],
@@ -44,209 +60,282 @@ export function useProducts() {
     [searchParams],
   );
 
+  const page = useMemo(
+    () => parsePageFromUrl(searchParams),
+    [searchParams],
+  );
+
+  const [query, setQuery] = useState(() => parseSearchQueryFromUrl(searchParams));
+  const [minPrice, setMinPrice] = useState(() => {
+    const initialRange = parsePriceRangeFromUrl(searchParams);
+    return initialRange?.min !== null && initialRange?.min !== undefined
+      ? String(initialRange.min)
+      : "";
+  });
+  const [maxPrice, setMaxPrice] = useState(() => {
+    const initialRange = parsePriceRangeFromUrl(searchParams);
+    return initialRange?.max !== null && initialRange?.max !== undefined
+      ? String(initialRange.max)
+      : "";
+  });
+  const [priceValidationError, setPriceValidationError] = useState<string | null>(null);
+
+  // Sync controlled inputs whenever URL query string changes (e.g., Back/Forward navigation)
+  const searchParamsKey = searchParams.toString();
+  const [prevSearchParamsKey, setPrevSearchParamsKey] = useState(searchParamsKey);
+  if (prevSearchParamsKey !== searchParamsKey) {
+    setPrevSearchParamsKey(searchParamsKey);
+    const syncedPrice = parsePriceRangeFromUrl(searchParams);
+    setQuery(parseSearchQueryFromUrl(searchParams));
+    setMinPrice(
+      syncedPrice?.min !== null && syncedPrice?.min !== undefined
+        ? String(syncedPrice.min)
+        : "",
+    );
+    setMaxPrice(
+      syncedPrice?.max !== null && syncedPrice?.max !== undefined
+        ? String(syncedPrice.max)
+        : "",
+    );
+    setPriceValidationError(null);
+  }
+
   const selectedCategories = useMemo(
     () => categories.filter((c) => selectedCategoryIds.includes(c.id)),
     [categories, selectedCategoryIds],
   );
 
-  const matchedCategory = useMemo(
-    () => matchCategory(categories, searchTerm, t),
-    [categories, searchTerm, t],
-  );
-
-  const activeCategories = useMemo(() => {
-    if (selectedCategories.length > 0) return selectedCategories;
-    if (matchedCategory) return [matchedCategory];
-    return [];
-  }, [selectedCategories, matchedCategory]);
+  const activeCategories = selectedCategories;
 
   const activeCurrency = useMemo(
     () => products[0]?.currency ?? DEFAULT_CURRENCY,
     [products],
   );
 
-  // URL'deki min/max değişimlerini form input'larına senkronize et
-  useEffect(() => {
-    setMinPrice(searchParams.get("min") ?? "");
-    setMaxPrice(searchParams.get("max") ?? "");
-  }, [searchParams]);
+  const hasActiveFilters = Boolean(
+    searchTerm || selectedCategoryIds.length > 0 || priceRange,
+  );
 
-  // Ürün verilerini API'den çekme
+  // Fetch products via unified GET /products
   useEffect(() => {
     const controller = new AbortController();
-    const req = buildProductsRequest(
-      categories,
-      searchTerm,
-      selectedCategoryIds,
-      t,
-      page,
-      PAGE_SIZE,
-      priceRange,
-    );
+    let redirectedOutOfBounds = false;
 
-    api
-      .get<Product[] | Page<Product>>(req.url, {
-        params: req.params,
-        signal: controller.signal,
-      })
-      .then((response) => {
-        if (Array.isArray(response.data)) {
-          setProducts(response.data);
-          setTotalPages(1);
-          setTotalElements(response.data.length);
-        } else {
-          setProducts(response.data.content ?? []);
-          setTotalPages(response.data.totalPages ?? 1);
-          setTotalElements(response.data.totalElements ?? response.data.content?.length ?? 0);
+    getProducts(
+      {
+        q: searchTerm || undefined,
+        categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
+        minPrice: priceRange?.min ?? undefined,
+        maxPrice: priceRange?.max ?? undefined,
+        page,
+        size: PAGE_SIZE,
+      },
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) {
+          return;
         }
+
+        const nextTotalPages = data.totalPages ?? 0;
+        if (nextTotalPages > 0 && page >= nextTotalPages) {
+          redirectedOutOfBounds = true;
+          const resetParams = buildCatalogSearchParams({
+            q: searchTerm,
+            categoryIds: selectedCategoryIds,
+            priceRange,
+            page: 0,
+          });
+          setSearchParams(resetParams, { replace: true });
+          return;
+        }
+
+        setProducts(data.content ?? []);
+        setTotalPages(nextTotalPages);
+        setTotalElements(data.totalElements ?? data.content?.length ?? 0);
         setError(null);
       })
       .catch((caught: unknown) => {
-        if (axios.isCancel(caught)) return;
+        if (isAbortError(caught, controller.signal)) {
+          return;
+        }
         setProducts([]);
         setTotalPages(0);
         setTotalElements(0);
-        setError(toApiError(caught, t("productsPage.loadError")).message);
+        setError(apiErrorMessage(caught, t));
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !redirectedOutOfBounds) {
           setLoading(false);
           setSearching(false);
         }
       });
 
     return () => controller.abort();
-  }, [categories, searchTerm, selectedCategoryIds, page, priceRange, t]);
+  }, [searchTerm, selectedCategoryIds, priceRange, page, reloadCount, t, setSearchParams]);
 
-  // Kategorileri API'den çekme (sadece ilk yüklemede)
+  // Fetch categories via categoryApi
   useEffect(() => {
     const controller = new AbortController();
-    api
-      .get<Category[] | Page<Category>>("/categories", {
-        signal: controller.signal,
+
+    getCategories(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setCategories(items);
+          setCategoriesError(null);
+        }
       })
-      .then((response) => setCategories(extractItems(response.data)))
-      .catch(() => undefined);
+      .catch((caught: unknown) => {
+        if (isAbortError(caught, controller.signal)) {
+          return;
+        }
+        setCategoriesError(t("productsPage.categoryLoadError"));
+      });
 
     return () => controller.abort();
+  }, [t]);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setLoading(true);
+    setReloadCount((count) => count + 1);
   }, []);
+
+  function updateCatalogUrl(next: {
+    q: string;
+    categoryIds: number[];
+    priceRange: typeof priceRange;
+    page: number;
+    replace?: boolean;
+  }) {
+    const nextParams = buildCatalogSearchParams({
+      q: next.q,
+      categoryIds: next.categoryIds,
+      priceRange: next.priceRange,
+      page: next.page,
+    });
+    setSearching(true);
+    if (nextParams.toString() === searchParams.toString()) {
+      setReloadCount((count) => count + 1);
+    } else {
+      setSearchParams(nextParams, { replace: next.replace ?? true });
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSearching(true);
+    const trimmed = query.trim();
+    setQuery(trimmed);
     setPriceValidationError(null);
-    setPage(0);
-    setSearchParams({}, { replace: true });
-    setSearchTerm(query.trim());
+    updateCatalogUrl({
+      q: trimmed,
+      categoryIds: selectedCategoryIds,
+      priceRange,
+      page: 0,
+      replace: true,
+    });
+  }
+
+  function handleClearSearch() {
+    setQuery("");
+    setPriceValidationError(null);
+    updateCatalogUrl({
+      q: "",
+      categoryIds: selectedCategoryIds,
+      priceRange,
+      page: 0,
+      replace: true,
+    });
   }
 
   function handleToggleCategory(id: number) {
-    setSearching(true);
-    setQuery("");
-    setSearchTerm("");
     setPriceValidationError(null);
-    setPage(0);
 
-    const next = selectedCategoryIds.includes(id)
+    const nextIds = selectedCategoryIds.includes(id)
       ? selectedCategoryIds.filter((item) => item !== id)
       : [...selectedCategoryIds, id];
 
-    const nextParams = new URLSearchParams(searchParams);
-    if (next.length > 0) {
-      nextParams.set("categories", next.join(","));
-    } else {
-      nextParams.delete("categories");
-      nextParams.delete("category");
-      nextParams.delete("categoryId");
-    }
-    setSearchParams(nextParams, { replace: true });
+    updateCatalogUrl({
+      q: searchTerm,
+      categoryIds: nextIds,
+      priceRange,
+      page: 0,
+      replace: true,
+    });
   }
 
   function handleClearCategories() {
-    setSearching(true);
-    setQuery("");
-    setSearchTerm("");
     setPriceValidationError(null);
-    setPage(0);
-
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete("categories");
-    nextParams.delete("category");
-    nextParams.delete("categoryId");
-    setSearchParams(nextParams, { replace: true });
+    updateCatalogUrl({
+      q: searchTerm,
+      categoryIds: [],
+      priceRange,
+      page: 0,
+      replace: true,
+    });
   }
 
-  function handleClearAllFilters() {
-    setSearching(true);
-    setQuery("");
-    setSearchTerm("");
-    setMinPrice("");
-    setMaxPrice("");
-    setPriceValidationError(null);
-    setPage(0);
-    setSearchParams({}, { replace: true });
-  }
-
-  function handleApplyPriceFilter(event: FormEvent<HTMLFormElement>) {
+  function handleApplyPriceFilter(event: FormEvent<HTMLFormElement>): boolean {
     event.preventDefault();
+
+    const validation = validatePriceInputs(minPrice, maxPrice);
+    if (!validation.valid && validation.errorKey) {
+      setPriceValidationError(t(validation.errorKey));
+      return false;
+    }
+
     setPriceValidationError(null);
-
-    const minTrimmed = minPrice.trim();
-    const maxTrimmed = maxPrice.trim();
-
-    const minNum = minTrimmed !== "" ? Number(minTrimmed) : null;
-    const maxNum = maxTrimmed !== "" ? Number(maxTrimmed) : null;
-
-    if (minNum !== null && (isNaN(minNum) || minNum < 0)) {
-      setPriceValidationError(t("productsPage.priceInvalid"));
-      return;
-    }
-    if (maxNum !== null && (isNaN(maxNum) || maxNum < 0)) {
-      setPriceValidationError(t("productsPage.priceInvalid"));
-      return;
-    }
-    if (minNum !== null && maxNum !== null && minNum > maxNum) {
-      setPriceValidationError(t("productsPage.priceMinGreaterThanMax"));
-      return;
+    if (validation.range === null) {
+      setMinPrice("");
+      setMaxPrice("");
     }
 
-    if (minTrimmed === "" && maxTrimmed === "") {
-      handleClearPriceFilter();
-      return;
-    }
-
-    setSearching(true);
-    setSearchTerm("");
-    setQuery("");
-    setPage(0);
-
-    const nextParams = new URLSearchParams(searchParams);
-    if (selectedCategoryIds.length > 0) {
-      nextParams.set("categories", selectedCategoryIds.join(","));
-    }
-    if (minTrimmed !== "") {
-      nextParams.set("min", minTrimmed);
-    } else {
-      nextParams.delete("min");
-    }
-    if (maxTrimmed !== "") {
-      nextParams.set("max", maxTrimmed);
-    } else {
-      nextParams.delete("max");
-    }
-    setSearchParams(nextParams, { replace: true });
+    updateCatalogUrl({
+      q: searchTerm,
+      categoryIds: selectedCategoryIds,
+      priceRange: validation.range,
+      page: 0,
+      replace: true,
+    });
+    return true;
   }
 
   function handleClearPriceFilter() {
     setMinPrice("");
     setMaxPrice("");
     setPriceValidationError(null);
-    setPage(0);
+    updateCatalogUrl({
+      q: searchTerm,
+      categoryIds: selectedCategoryIds,
+      priceRange: null,
+      page: 0,
+      replace: true,
+    });
+  }
 
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete("min");
-    nextParams.delete("max");
-    setSearchParams(nextParams, { replace: true });
+  function handleClearAllFilters() {
+    setQuery("");
+    setMinPrice("");
+    setMaxPrice("");
+    setPriceValidationError(null);
+    updateCatalogUrl({
+      q: "",
+      categoryIds: [],
+      priceRange: null,
+      page: 0,
+      replace: true,
+    });
+  }
+
+  function handlePageChange(nextPage: number) {
+    const clampedPage = Math.max(0, nextPage);
+    updateCatalogUrl({
+      q: searchTerm,
+      categoryIds: selectedCategoryIds,
+      priceRange,
+      page: clampedPage,
+      replace: false,
+    });
   }
 
   return {
@@ -254,15 +343,19 @@ export function useProducts() {
     i18n,
     products,
     categories,
+    categoriesError,
     query,
     setQuery,
+    searchTerm,
     page,
-    setPage,
+    handlePageChange,
     totalPages,
     totalElements,
     loading,
     searching,
     error,
+    retry,
+    hasActiveFilters,
     mobileFiltersOpen,
     setMobileFiltersOpen,
     minPrice,
@@ -276,6 +369,7 @@ export function useProducts() {
     setMinPrice,
     setMaxPrice,
     handleSubmit,
+    handleClearSearch,
     handleToggleCategory,
     handleClearCategories,
     handleClearAllFilters,

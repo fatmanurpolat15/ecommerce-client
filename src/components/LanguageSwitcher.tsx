@@ -23,7 +23,7 @@ function LanguageSwitcher() {
             type="button"
             onClick={() => void i18n.changeLanguage(code)}
             aria-pressed={isActive}
-            className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-md px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
               isActive
                 ? "bg-blue-600 text-white shadow-sm"
                 : "text-slate-400 hover:text-white"

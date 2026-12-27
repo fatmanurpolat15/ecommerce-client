@@ -12,18 +12,45 @@ export interface Page<T> {
 export interface Product {
   id: number;
   name: string;
-  description: string;
+  description: string | null;
   price: number;
   currency: string;
   imageUrl: string | null;
-  categoryId: number;
   categoryName: string;
+  active: boolean;
+  availableQuantity: number;
+}
+
+export interface StockResponse {
+  id: number | null;
+  productId: number;
+  availableQuantity: number;
+  reservedQuantity: number;
+}
+
+export interface AddToCartRequest {
+  productId: number;
+  quantity: number;
 }
 
 export interface Category {
   id: number;
   name: string;
-  description: string;
+  description: string | null;
+}
+
+export interface PriceRange {
+  min: number | null;
+  max: number | null;
+}
+
+export interface ProductQueryParams {
+  q?: string;
+  categoryIds?: number[];
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  page: number;
+  size: number;
 }
 
 export type UserRole = "CUSTOMER" | "ADMIN";
@@ -33,4 +60,27 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
+}
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  name: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  id: number;
+  token: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface RefreshResponse {
+  token: string;
 }

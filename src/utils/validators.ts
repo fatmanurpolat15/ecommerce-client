@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 export const MIN_PASSWORD_LENGTH = 6;
+export const MAX_PASSWORD_LENGTH = 72;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HAS_UPPERCASE = /\p{Lu}/u;
@@ -14,6 +15,11 @@ export interface RegisterFieldErrors {
   password?: string;
 }
 
+export interface LoginFieldErrors {
+  email?: string;
+  password?: string;
+}
+
 export interface PasswordRuleResult {
   length: boolean;
   uppercase: boolean;
@@ -21,9 +27,15 @@ export interface PasswordRuleResult {
   special: boolean;
 }
 
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 export function checkPasswordRules(password: string): PasswordRuleResult {
   return {
-    length: password.length >= MIN_PASSWORD_LENGTH,
+    length:
+      password.length >= MIN_PASSWORD_LENGTH &&
+      password.length <= MAX_PASSWORD_LENGTH,
     uppercase: HAS_UPPERCASE.test(password),
     number: HAS_NUMBER.test(password),
     special: HAS_SPECIAL.test(password),
@@ -51,10 +63,10 @@ export function validateRegister(
     errors.lastName = t("registerPage.errors.lastNameRequired");
   }
 
-  const trimmedEmail = email.trim();
-  if (!trimmedEmail) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) {
     errors.email = t("registerPage.errors.emailRequired");
-  } else if (!EMAIL_PATTERN.test(trimmedEmail)) {
+  } else if (!EMAIL_PATTERN.test(normalizedEmail)) {
     errors.email = t("registerPage.errors.emailInvalid");
   }
 
@@ -62,8 +74,10 @@ export function validateRegister(
 
   if (!password) {
     errors.password = t("registerPage.errors.passwordRequired");
-  } else if (!rules.length) {
+  } else if (password.length < MIN_PASSWORD_LENGTH) {
     errors.password = t("registerPage.errors.passwordShort", { min: MIN_PASSWORD_LENGTH });
+  } else if (password.length > MAX_PASSWORD_LENGTH) {
+    errors.password = t("registerPage.errors.passwordLong", { max: MAX_PASSWORD_LENGTH });
   } else if (!rules.uppercase) {
     errors.password = t("registerPage.errors.passwordUppercase");
   } else if (!rules.number) {
@@ -75,6 +89,29 @@ export function validateRegister(
   return errors;
 }
 
-export function hasErrors(errors: RegisterFieldErrors): boolean {
-  return Object.keys(errors).length > 0;
+export function validateLogin(
+  email: string,
+  password: string,
+  t: TFunction,
+): LoginFieldErrors {
+  const errors: LoginFieldErrors = {};
+
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) {
+    errors.email = t("loginPage.errors.emailRequired");
+  } else if (!EMAIL_PATTERN.test(normalizedEmail)) {
+    errors.email = t("loginPage.errors.emailInvalid");
+  }
+
+  if (!password.trim()) {
+    errors.password = t("loginPage.errors.passwordRequired");
+  }
+
+  return errors;
+}
+
+export function hasErrors(
+  errors: RegisterFieldErrors | LoginFieldErrors | Record<string, string | undefined>,
+): boolean {
+  return Object.values(errors).some((value) => Boolean(value));
 }
