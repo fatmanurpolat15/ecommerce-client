@@ -9,10 +9,10 @@ A modern, bilingual (`TR` / `EN`) dark-glassmorphism React + TypeScript storefro
 - **Core:** React `19.2`, TypeScript `~6.0` (`strict` mode), Vite `8.3`
 - **Routing:** React Router `v7` (`BrowserRouter`, fail-closed role-aware `ProtectedRoute`)
 - **Networking & Auth:** Centralized Axios client (`src/api/axiosInstance.ts`), `withCredentials: true`, coalesced `401` silent token refresh queue (`/auth/refresh`), `AbortController` cancellation on `GET` flows, typed domain API modules (`src/api/`)
-- **State Management:** React Context (`AuthProvider`), URL query parameters as single source of truth (`useSearchParams`), local component state
+- **State Management:** React Context (`AuthProvider`, `CartProvider`), URL query parameters as single source of truth (`useSearchParams`), local component state
 - **Styling & Notifications:** Tailwind CSS `v4` (`@tailwindcss/vite`), `prefers-reduced-motion` support, `sonner` toast notifications
 - **Internationalization (i18n):** `i18next` + `react-i18next` + `i18next-browser-languagedetector` (`tr` fallback + `en`, 100% key parity)
-- **Code Quality & Testing:** ESLint `10` flat config, Vitest `5` + React Testing Library + `@testing-library/user-event` + `@testing-library/jest-dom` + `jsdom` (**148 automated tests**)
+- **Code Quality & Testing:** ESLint `10` flat config, Vitest `5` + React Testing Library + `@testing-library/user-event` + `@testing-library/jest-dom` + `jsdom` (**213 automated tests**)
 
 ---
 
@@ -30,7 +30,8 @@ A modern, bilingual (`TR` / `EN`) dark-glassmorphism React + TypeScript storefro
   - `2.4` One-sided and two-sided price range filters + unified combined filtering (URL single source of truth)
   - `2.5` Product detail page (`/products/:id`), centralized currency formatting (`src/utils/currency.ts`), stock-bounded quantity selector (`1..min(10, stock)`), `"Unavailable"` vs `"Out of Stock"` distinction, double-submit protected add-to-cart flow, guest `/login` redirect, admin notice, back-button fallback, and 404 screen
 - [ ] **Phase 3 — Cart, Addresses, Checkout & Orders (3.1–3.7)**
-  - Cart page (quantity updates, item removal, totals, empty state), address management, checkout flow, order history, order detail, and cancellation
+  - [x] `3.1` Cart page (`/cart`): server-authoritative unit/line/subtotal/grand totals via `formatProductPrice`, stock/limit-bounded quantity stepper (`1..min(10, stock)`) with per-row double-submit locks, custom accessible `ConfirmDialog` (zero `window.confirm`), inactive/out-of-stock/insufficient-stock warnings blocking checkout, live Navbar cart counter badge (`CartProvider`), empty/loading/error+Retry states, and `CUSTOMER`-protected `/checkout` route (`specs/003-cart-page/`)
+  - [ ] `3.2–3.7` Address management, checkout flow, order history, order detail, and cancellation (each with its own dedicated spec folder & PR)
 - [ ] **Phase 4 — Admin: Products, Categories & Stock Management (4.1–4.4)**
   - Admin product CRUD + active/inactive toggle, category CRUD, inventory adjustments, and optimistic locking (`409`) handling
 - [ ] **Phase 5 — Admin: Payments, Orders, Users & Dashboard (5.1–5.5)**
@@ -43,10 +44,12 @@ A modern, bilingual (`TR` / `EN`) dark-glassmorphism React + TypeScript storefro
 This repository follows the **GitHub Spec Kit** workflow (`Constitution → Specify → Clarify → Plan → Tasks → Analyze → Implement`) to keep frontend features aligned with the backend REST contract:
 
 - **Constitution:** [.specify/memory/constitution.md](.specify/memory/constitution.md) (`v1.1.0` — centralized API service layer, 4-state async UI, centralized currency formatting, form validation & double-submit protection, responsive & a11y standards, strict TypeScript + i18n + Vitest quality gate)
-- **Completed Vertical-Slice Specs:**
-  - **Phase 1 (`001-auth-rbac`):** [specs/001-auth-rbac/](specs/001-auth-rbac/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
-  - **Phase 2 (`002-product-catalog`):** [specs/002-product-catalog/](specs/002-product-catalog/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
-- **Upcoming Phases (Phase 3–5):** Each new phase will be specified under `specs/003-...` against the backend's existing completed REST endpoints before implementation.
+- **Spec-Per-Implementation Policy:** Strict 1-to-1 mapping — **1 Feature Implementation = 1 Branch = 1 Focused Spec Folder (`specs/00X-feature-name/`) = 1 PR**. Multi-feature phases are never grouped into a single spec folder.
+- **Completed Specs:**
+  - **Phase 1 Baseline (`001-auth-rbac`):** [specs/001-auth-rbac/](specs/001-auth-rbac/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+  - **Phase 2 Baseline (`002-product-catalog`):** [specs/002-product-catalog/](specs/002-product-catalog/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+  - **Phase 3.1 — Cart Page (`003-cart-page`):** [specs/003-cart-page/](specs/003-cart-page/) (`spec.md`, `plan.md`, `data-model.md`, `contracts/rest-api.md`, `tasks.md`)
+- **Upcoming Implementations (Phase 3–5):** Each upcoming feature implementation (e.g., `specs/004-address-management/`, `specs/005-checkout-flow/`, `specs/006-order-history-detail/`) receives its own dedicated spec folder and branch before implementation starts.
 
 ---
 
@@ -55,13 +58,13 @@ This repository follows the **GitHub Spec Kit** workflow (`Constitution → Spec
 ```text
 src/
 ├── api/          # Axios singleton, error normalization, domain services (authApi, productApi, categoryApi, stockApi, cartApi)
-├── components/   # Navbar, ProtectedRoute, AuthLayout, ProductCard, filter & pagination components
-├── context/      # AuthProvider, authContextValue, useAuth
-├── hooks/        # useProducts, useProductDetail
-├── pages/        # Products, ProductDetail, Login, Register, Profile
+├── components/   # Navbar, ProtectedRoute, AuthLayout, ProductCard, CartItemRow, CartSummary, ConfirmDialog, filter & pagination components
+├── context/      # AuthProvider, CartProvider, authContextValue, cartContextValue, useAuth, useCart
+├── hooks/        # useProducts, useProductDetail, useCartPage
+├── pages/        # Products, ProductDetail, Cart, Login, Register, Profile
 ├── test/         # Vitest / Testing Library test setup (setup.ts)
 ├── types/        # Backend-aligned TypeScript DTO interfaces (api.ts)
-└── utils/        # currency.ts, validators.ts, productFilters.ts, categoryLabel.ts, categoryTheme.ts
+└── utils/        # currency.ts, validators.ts, productFilters.ts, cartHelpers.ts, categoryLabel.ts, categoryTheme.ts
 ```
 
 ---
@@ -84,6 +87,6 @@ npm run lint
 # Strict TypeScript compile + production bundle
 npm run build
 
-# Run all Vitest + React Testing Library tests (16 files, 148 tests)
+# Run all Vitest + React Testing Library tests (21 files, 213 tests)
 npm test
 ```

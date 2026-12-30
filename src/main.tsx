@@ -7,6 +7,7 @@ import { Toaster } from "sonner";
 import "./index.css";
 import App from "./App";
 import { AuthProvider } from "./context/AuthProvider";
+import { CartProvider } from "./context/CartProvider";
 
 const container = document.getElementById("root");
 
@@ -18,8 +19,10 @@ createRoot(container).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
-        <Toaster theme="dark" position="top-center" richColors closeButton />
+        <CartProvider>
+          <App />
+          <Toaster theme="dark" position="top-center" richColors closeButton />
+        </CartProvider>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

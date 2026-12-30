@@ -12,8 +12,10 @@ import { getProductById } from "../api/productApi";
 import { getStockByProductId } from "../api/stockApi";
 import { AuthContext } from "../context/authContextValue";
 import type { AuthContextValue } from "../context/authContextValue";
+import { CartContext } from "../context/cartContextValue";
+import type { CartContextValue } from "../context/cartContextValue";
 import i18n from "../i18n";
-import type { Product, StockResponse, User } from "../types/api";
+import type { CartResponse, Product, StockResponse, User } from "../types/api";
 import { formatProductPrice } from "../utils/currency";
 import ProductDetail from "./ProductDetail";
 
@@ -59,6 +61,27 @@ const SAMPLE_STOCK: StockResponse = {
   productId: 1,
   availableQuantity: 10,
   reservedQuantity: 0,
+};
+
+const SAMPLE_CART_RESPONSE: CartResponse = {
+  items: {
+    "1": {
+      productId: 1,
+      name: "MacBook Pro 14",
+      price: 59999.99,
+      quantity: 3,
+      lineTotal: 179999.97,
+      imageUrl: "https://cdn.example.com/macbook-pro-14.jpg",
+      categoryName: "Bilgisayar",
+      currency: "TRY",
+      availableQuantity: 10,
+      active: true,
+    },
+  },
+  subtotal: 179999.97,
+  totalPrice: 179999.97,
+  currency: "TRY",
+  totalItemCount: 3,
 };
 
 const CUSTOMER_USER: User = {
@@ -146,11 +169,22 @@ function LocationProbe({ testId }: { testId: string }) {
   );
 }
 
+function createCartValue(overrides: Partial<CartContextValue> = {}): CartContextValue {
+  return {
+    itemCount: 0,
+    syncFromCart: vi.fn(),
+    refreshCartCount: vi.fn().mockResolvedValue(undefined),
+    resetCartCount: vi.fn(),
+    ...overrides,
+  };
+}
+
 interface RenderOptions {
   initialEntries?: InitialEntry[];
   initialIndex?: number;
   role?: "GUEST" | "CUSTOMER" | "ADMIN";
   authLoading?: boolean;
+  cartOverrides?: Partial<CartContextValue>;
 }
 
 function renderProductDetail({
@@ -158,20 +192,26 @@ function renderProductDetail({
   initialIndex,
   role = "GUEST",
   authLoading = false,
+  cartOverrides = {},
 }: RenderOptions = {}) {
-  return render(
+  const cartValue = createCartValue(cartOverrides);
+  const view = render(
     <I18nextProvider i18n={i18n}>
       <AuthContext.Provider value={createAuthValue(role, authLoading)}>
-        <MemoryRouter initialEntries={initialEntries} initialIndex={initialIndex}>
-          <Routes>
-            <Route path="/products/:id" element={<ProductDetail />} />
-            <Route path="/products" element={<LocationProbe testId="products-page" />} />
-            <Route path="/login" element={<LocationProbe testId="login-page" />} />
-          </Routes>
-        </MemoryRouter>
+        <CartContext.Provider value={cartValue}>
+          <MemoryRouter initialEntries={initialEntries} initialIndex={initialIndex}>
+            <Routes>
+              <Route path="/products/:id" element={<ProductDetail />} />
+              <Route path="/products" element={<LocationProbe testId="products-page" />} />
+              <Route path="/login" element={<LocationProbe testId="login-page" />} />
+            </Routes>
+          </MemoryRouter>
+        </CartContext.Provider>
       </AuthContext.Provider>
     </I18nextProvider>,
   );
+
+  return { ...view, cartValue };
 }
 
 function expectQuantityReadout(value: number) {
@@ -195,9 +235,11 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       render(
         <I18nextProvider i18n={i18n}>
           <AuthContext.Provider value={createAuthValue("GUEST")}>
-            <MemoryRouter initialEntries={["/products/1"]}>
-              <App />
-            </MemoryRouter>
+            <CartContext.Provider value={createCartValue()}>
+              <MemoryRouter initialEntries={["/products/1"]}>
+                <App />
+              </MemoryRouter>
+            </CartContext.Provider>
           </AuthContext.Provider>
         </I18nextProvider>,
       );
@@ -438,20 +480,20 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
   });
 
   describe("EARS-11 & EARS-12: Authenticated customer add-to-cart and double-click guard", () => {
-    it("sends exact { productId, quantity } payload without price/name, shows toast, and blocks re-entrant clicks", async () => {
+    it("sends exact { productId, quantity } payload without price/name, calls syncFromCart with returned CartResponse, shows toast, and blocks re-entrant clicks", async () => {
       const user = userEvent.setup();
       mockedGetProductById.mockResolvedValueOnce(SAMPLE_PRODUCT);
       mockedGetStockByProductId.mockResolvedValueOnce(SAMPLE_STOCK);
 
-      let resolveCartRequest!: () => void;
+      let resolveCartRequest!: (cart: CartResponse) => void;
       mockedAddCartItem.mockImplementationOnce(
         () =>
-          new Promise<void>((resolve) => {
+          new Promise<CartResponse>((resolve) => {
             resolveCartRequest = resolve;
           }),
       );
 
-      renderProductDetail({ role: "CUSTOMER" });
+      const { cartValue } = renderProductDetail({ role: "CUSTOMER" });
 
       await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
       const increaseBtn = screen.getByRole("button", { name: "Adedi artır" });
@@ -473,9 +515,11 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       const pendingButton = screen.getByRole("button", { name: "Ekleniyor..." });
       expect(pendingButton).toBeDisabled();
 
-      resolveCartRequest();
+      resolveCartRequest(SAMPLE_CART_RESPONSE);
 
       await waitFor(() => {
+        expect(cartValue.syncFromCart).toHaveBeenCalledTimes(1);
+        expect(cartValue.syncFromCart).toHaveBeenCalledWith(SAMPLE_CART_RESPONSE);
         expect(mockedToast.success).toHaveBeenCalledWith("MacBook Pro 14 sepete eklendi.");
       });
       expect(screen.getByRole("button", { name: "Sepete Ekle" })).toBeEnabled();
@@ -491,7 +535,7 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
         .mockRejectedValueOnce(createAxiosError(400, "Yetersiz stok"))
         .mockRejectedValueOnce(createAxiosError(500, "Server exploded"));
 
-      renderProductDetail({ role: "CUSTOMER" });
+      const { cartValue } = renderProductDetail({ role: "CUSTOMER" });
 
       await screen.findByRole("heading", { level: 1, name: "MacBook Pro 14" });
       const addButton = screen.getByRole("button", { name: "Sepete Ekle" });
@@ -500,6 +544,7 @@ describe("ProductDetail Page (EARS-02 through EARS-17)", () => {
       await waitFor(() => {
         expect(mockedToast.error).toHaveBeenCalledWith("Yetersiz stok");
       });
+      expect(cartValue.syncFromCart).not.toHaveBeenCalled();
       expect(addButton).toBeEnabled();
 
       await user.click(addButton);

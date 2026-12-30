@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "../context/authContextValue";
 import type { AuthContextValue } from "../context/authContextValue";
+import { CartContext } from "../context/cartContextValue";
+import type { CartContextValue } from "../context/cartContextValue";
 import i18n from "../i18n";
 import type { User } from "../types/api";
 import Navbar from "./Navbar";
@@ -38,6 +40,16 @@ function createAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContext
   };
 }
 
+function createCartValue(overrides: Partial<CartContextValue> = {}): CartContextValue {
+  return {
+    itemCount: 0,
+    syncFromCart: vi.fn(),
+    refreshCartCount: vi.fn().mockResolvedValue(undefined),
+    resetCartCount: vi.fn(),
+    ...overrides,
+  };
+}
+
 function PathProbe() {
   const location = useLocation();
   return <span data-testid="current-path">{location.pathname}</span>;
@@ -46,22 +58,26 @@ function PathProbe() {
 function renderNavbar(
   authOverrides: Partial<AuthContextValue> = {},
   initialPath = "/products",
+  cartOverrides: Partial<CartContextValue> = {},
 ) {
   const authValue = createAuthValue(authOverrides);
+  const cartValue = createCartValue(cartOverrides);
   const view = render(
     <I18nextProvider i18n={i18n}>
       <AuthContext.Provider value={authValue}>
-        <MemoryRouter initialEntries={[initialPath]}>
-          <Navbar />
-          <Routes>
-            <Route path="*" element={<PathProbe />} />
-          </Routes>
-        </MemoryRouter>
+        <CartContext.Provider value={cartValue}>
+          <MemoryRouter initialEntries={[initialPath]}>
+            <Navbar />
+            <Routes>
+              <Route path="*" element={<PathProbe />} />
+            </Routes>
+          </MemoryRouter>
+        </CartContext.Provider>
       </AuthContext.Provider>
     </I18nextProvider>,
   );
 
-  return { ...view, authValue };
+  return { ...view, authValue, cartValue };
 }
 
 describe("Navbar", () => {
@@ -200,5 +216,80 @@ describe("Navbar", () => {
     });
     expect(screen.getByRole("link", { name: "Ürünler" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Menüyü aç" })).toBeInTheDocument();
+  });
+
+  describe("Cart counter badge (FR-017, FR-018)", () => {
+    it("displays live count badge and cartWithCount aria-label on desktop and mobile links when CUSTOMER has items", async () => {
+      const user = userEvent.setup();
+      renderNavbar(
+        { token: "customer-jwt", user: CUSTOMER_USER, loading: false },
+        "/products",
+        { itemCount: 3 },
+      );
+
+      const desktopCartLink = screen.getByRole("link", { name: "Sepet (3 ürün)" });
+      expect(desktopCartLink).toHaveAttribute("href", "/cart");
+      expect(within(desktopCartLink).getByText("3")).toHaveAttribute("aria-hidden", "true");
+
+      await user.click(screen.getByRole("button", { name: "Menüyü aç" }));
+      const mobileMenu = document.getElementById("mobile-menu")!;
+      const mobileCartLink = within(mobileMenu).getByRole("link", { name: "Sepet (3 ürün)" });
+      expect(mobileCartLink).toHaveAttribute("href", "/cart");
+      expect(within(mobileCartLink).getByText("3")).toHaveAttribute("aria-hidden", "true");
+
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+      expect(screen.getAllByRole("link", { name: "Cart (3 items)" })).toHaveLength(2);
+    });
+
+    it("caps displayed badge text at 99+ while preserving exact count in aria-label", () => {
+      renderNavbar(
+        { token: "customer-jwt", user: CUSTOMER_USER, loading: false },
+        "/products",
+        { itemCount: 120 },
+      );
+
+      const cartLink = screen.getByRole("link", { name: "Sepet (120 ürün)" });
+      expect(within(cartLink).getByText("99+")).toHaveAttribute("aria-hidden", "true");
+    });
+
+    it("hides the cart count badge when CUSTOMER itemCount is 0", async () => {
+      const user = userEvent.setup();
+      renderNavbar(
+        { token: "customer-jwt", user: CUSTOMER_USER, loading: false },
+        "/products",
+        { itemCount: 0 },
+      );
+
+      const desktopCartLink = screen.getByRole("link", { name: "Sepet" });
+      expect(desktopCartLink).not.toHaveAttribute("aria-label");
+      expect(within(desktopCartLink).queryByText("0")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Menüyü aç" }));
+      const mobileMenu = document.getElementById("mobile-menu")!;
+      const mobileCartLink = within(mobileMenu).getByRole("link", { name: "Sepet" });
+      expect(mobileCartLink).not.toHaveAttribute("aria-label");
+      expect(within(mobileCartLink).queryByText("0")).not.toBeInTheDocument();
+    });
+
+    it("never displays a cart link or badge for ADMIN or guests even if itemCount > 0", () => {
+      const adminView = renderNavbar(
+        { token: "admin-jwt", user: ADMIN_USER, loading: false, isAdmin: true },
+        "/products",
+        { itemCount: 5 },
+      );
+      expect(screen.queryByRole("link", { name: /Sepet/i })).not.toBeInTheDocument();
+      expect(screen.queryByText("5")).not.toBeInTheDocument();
+      adminView.unmount();
+
+      renderNavbar(
+        { token: null, user: null, loading: false },
+        "/products",
+        { itemCount: 5 },
+      );
+      expect(screen.queryByRole("link", { name: /Sepet/i })).not.toBeInTheDocument();
+      expect(screen.queryByText("5")).not.toBeInTheDocument();
+    });
   });
 });
