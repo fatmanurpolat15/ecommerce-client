@@ -7,6 +7,7 @@ import Register from "./pages/Register";
 import Products from "./pages/Products";
 import ProductDetail from "./pages/ProductDetail";
 import Profile from "./pages/Profile";
+import Cart from "./pages/Cart";
 
 function App() {
   const { pathname } = useLocation();
@@ -50,7 +51,15 @@ function App() {
             path="/cart"
             element={
               <ProtectedRoute allowedRoles={["CUSTOMER"]}>
-                <AccountPlaceholder titleKey="cart" />
+                <Cart />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/checkout"
+            element={
+              <ProtectedRoute allowedRoles={["CUSTOMER"]}>
+                <AccountPlaceholder titleKey="checkout" />
               </ProtectedRoute>
             }
           />

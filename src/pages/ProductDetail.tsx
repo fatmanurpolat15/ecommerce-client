@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { apiErrorMessage } from "../api/apiErrorMessage";
 import { addCartItem } from "../api/cartApi";
 import { useAuth } from "../context/useAuth";
+import { useCart } from "../context/useCart";
 import { useProductDetail } from "../hooks/useProductDetail";
 import { translateCategoryName } from "../utils/categoryLabel";
 import { themeFor } from "../utils/categoryTheme";
@@ -19,6 +20,7 @@ function ProductDetail() {
   const location = useLocation();
   const { t, i18n } = useTranslation();
   const { token, user, loading: authLoading, isAdmin } = useAuth();
+  const { syncFromCart } = useCart();
   const { product, stock, loading, notFound, error, retry } = useProductDetail(id);
 
   const [failedImageKey, setFailedImageKey] = useState<string | null>(null);
@@ -92,7 +94,8 @@ function ProductDetail() {
     setIsSubmitting(true);
 
     try {
-      await addCartItem({ productId: product.id, quantity });
+      const updatedCart = await addCartItem({ productId: product.id, quantity });
+      syncFromCart(updatedCart);
       toast.success(t("productDetail.addedToCart", { name: product.name }));
     } catch (caught: unknown) {
       toast.error(apiErrorMessage(caught, t));

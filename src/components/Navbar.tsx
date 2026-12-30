@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../context/useAuth";
+import { useCart } from "../context/useCart";
 import LanguageSwitcher from "./LanguageSwitcher";
 
 interface NavbarItem {
@@ -11,9 +12,13 @@ interface NavbarItem {
 
 function Navbar() {
   const { token, user, loading, logout } = useAuth();
+  const { itemCount } = useCart();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const showCartBadge = !loading && user?.role === "CUSTOMER" && itemCount > 0;
+  const cartBadgeText = itemCount > 99 ? "99+" : String(itemCount);
 
   useEffect(() => {
     if (!mobileOpen) {
@@ -81,15 +86,31 @@ function Navbar() {
         </Link>
 
         <div className="ml-6 hidden items-center gap-1 md:flex">
-          {menuItems.map((item) => (
-            <Link
-              key={item.path}
-              to={item.path}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {menuItems.map((item) => {
+            const isCartItem = item.path === "/cart";
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                aria-label={
+                  isCartItem && showCartBadge
+                    ? t("cartWithCount", { count: itemCount })
+                    : undefined
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              >
+                <span>{item.label}</span>
+                {isCartItem && showCartBadge && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex min-w-5 items-center justify-center rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-white shadow-sm shadow-blue-500/40"
+                  >
+                    {cartBadgeText}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
         </div>
 
         <div className="ml-auto flex items-center gap-4">
@@ -182,16 +203,32 @@ function Navbar() {
           className="border-t border-white/10 bg-slate-950/95 px-4 py-4 backdrop-blur-xl md:hidden"
         >
           <div className="flex flex-col gap-1">
-            {menuItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-              >
-                {item.label}
-              </Link>
-            ))}
+            {menuItems.map((item) => {
+              const isCartItem = item.path === "/cart";
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileOpen(false)}
+                  aria-label={
+                    isCartItem && showCartBadge
+                      ? t("cartWithCount", { count: itemCount })
+                      : undefined
+                  }
+                  className="inline-flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <span>{item.label}</span>
+                  {isCartItem && showCartBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex min-w-5 items-center justify-center rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-white shadow-sm shadow-blue-500/40"
+                    >
+                      {cartBadgeText}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </div>
           <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
             <span className="truncate text-sm font-medium text-slate-200">

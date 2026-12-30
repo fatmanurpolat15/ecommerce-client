@@ -33,6 +33,27 @@ export interface AddToCartRequest {
   quantity: number;
 }
 
+export interface CartItem {
+  productId: number;
+  name: string;
+  price: number;
+  quantity: number;
+  lineTotal: number;
+  imageUrl: string | null;
+  categoryName: string;
+  currency: string;
+  availableQuantity: number;
+  active: boolean;
+}
+
+export interface CartResponse {
+  items: Record<string, CartItem>;
+  subtotal: number;
+  totalPrice: number;
+  currency: string;
+  totalItemCount: number;
+}
+
 export interface Category {
   id: number;
   name: string;
